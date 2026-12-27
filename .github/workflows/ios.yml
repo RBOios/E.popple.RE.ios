@@ -1,0 +1,37 @@
+name: Build unsigned IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+permissions:
+  contents: read
+
+jobs:
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - name: Check out project
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Check Xcode and project
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          plutil -lint App/Info.plist Resources/PrivacyInfo.xcprivacy EPPort.xcodeproj/project.pbxproj
+          xcodebuild -list -project EPPort.xcodeproj
+      - name: Test importer with generated fixtures
+        run: python3 Tests/test_core.py
+      - name: Build for iPhone and iPad
+        run: bash Tools/build-ipa.sh
+      - name: Upload unsigned IPA
+        uses: actions/upload-artifact@v7
+        with:
+          name: EPPort-unsigned
+          path: build/EPPort-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
