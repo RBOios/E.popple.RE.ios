@@ -35,17 +35,17 @@ struct Dashboard: View {
                         Image(systemName: "square.stack.3d.up.fill")
                         Text("EP   /   iOS").tracking(2)
                         Spacer()
-                        Text("PORT   0.3").font(.caption.monospacedDigit())
+                        Text("PORT   0.4").font(.caption.monospacedDigit())
                     }
                     .font(.subheadline.bold()).foregroundStyle(Color.mint)
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Electronic Popple").font(.system(.largeTitle, design: .rounded).bold())
-                        Text("원작 영상과 음악을 재생하고 1~2인 조작을 연습할 수 있습니다. 원작 스테이지는 아직 지원하지 않습니다.")
+                        Text("첫 맵의 원본 배치로 1인 시험 플레이를 할 수 있습니다. 배경과 전투는 개발 중입니다.")
                             .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                     if store.present && !store.busy && store.edition != .films {
                         Button { training = true } label: {
-                            option("play.fill", "타이틀 화면", "1~2인 조작 연습 · 터치와 게임패드")
+                            option("play.fill", "타이틀 화면", "MAP000 시험 플레이 · 1~2인 조작 연습")
                         }.background(Color.mint.opacity(0.14), in: RoundedRectangle(cornerRadius: 18))
                     }
                     importPanel

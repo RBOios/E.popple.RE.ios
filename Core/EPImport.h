@@ -1,6 +1,7 @@
 #pragma once
 #include "EPFilm.h"
 #include "EPPractice.h"
+#include "EPStage.h"
 #include <stdint.h>
 #ifdef __cplusplus
 extern "C" {

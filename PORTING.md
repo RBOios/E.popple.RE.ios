@@ -10,8 +10,8 @@
 | Play/Remaster/tools/StagePreview.exe | x64 .NET 게임 본체. StagePreviewForm, NativeRestart, NativeRetailGame, NativeStageVm을 포함 | Windows 창과 분리된 게임 진행 및 상태 관리 필요 |
 | Play/Popple.exe | DOS용 LE 실행 파일. NativeStageVm이 원본 검증 후 사용 | 원작 코드가 담당하는 동작 및 파일 접근 방식 파악 필요 |
 | unicorn.dll | 2.1.4 배포 자료와 x86 에뮬레이터 호출 확인. 메모리, 레지스터, 입출력, 실행 및 정지 기능 사용 | iOS에서 지원할 CPU 실행 방식 또는 스테이지 로직의 네이티브 이식 필요 |
-| WinForms, System.Drawing, GDI, Direct3D 11, Direct2D | 창, 그리기, 가속 렌더링 | 타이틀, 캐릭터, 배경, HUD 렌더러 이식 필요 |
-| XInput, WinMM | 게임패드, PCM 오디오, 음악 출력 | 테스트 및 iOS 전용 조작 연습에서 사용 |
+| WinForms, System.Drawing, GDI, Direct3D 11, Direct2D | 창, 그리기, 가속 렌더링 | iOS 전용 메뉴와 MAP000 시험용 화면 구현. HD 화면은 별도 작업 필요 |
+| XInput, WinMM | 게임패드, PCM 오디오, 음악 출력 | 연습 및 MAP000 시험 플레이에서 iOS 입력과 WAV 사용 |
 | AssetPack, NativeRestartArt | PAK 기반 화면과 원작 FLI 영상 처리 | 오프닝 FLI와 Titlexy.dat로 별도 iOS 메뉴 구현. HD PAK 로더 미구현 |
 
 Android APK는 Winlator, Wine, Box64, Wine Mono를 준비한다. Windows 호스트와 x86 실행 계층을 모두 사용하므로 iOS 앱으로 패키징하는 단계만으로 스테이지가 실행되지는 않는다. 이번 빌드는 Windows 코드를 실행하거나 외부 실행 환경을 내려받지 않는다.
@@ -46,6 +46,16 @@ PC판 259개 중 257개가 APK 목록과 경로·길이·SHA-256까지 일치했
 - EPPractice는 자체 제작한 384×216 연습 화면과 초당 60회 고정 시간 간격의 입력·이동·타격·줍기 처리 코드다. PC판 설명서의 조작을 일부 반영했다. NativeStageVm을 구동하지 않는다.
 - 직접 연결의 원본 보존, 손상 파일, 취소 및 링크 거부를 자동 검사한다. 실제 기기의 파일 앱 권한 복원과 두 게임패드의 동시 입력은 별도 확인이 필요하다.
 
-## 다음 개발 목표
+## 0.4 MAP000 시험 플레이
 
-먼저 StagePreview의 원본 프로젝트가 있다면 NativeStageVm과 NativeRetailGame, AssetPack, 화면 코드 사이의 의존성을 분리한다. 목표는 원본 데이터로 한 스테이지를 초기화하고 같은 입력에 대해 같은 캐릭터 위치와 충돌 결과를 재현하는 것이다. 그다음 그래픽, 터치, 게임패드, 오디오와 세이브를 연결한다. 소스가 없으면 별도로 게임 동작을 복원해야 하며 실제 완성 가능성과 일정은 아직 확정할 수 없다.
+- 지원하는 두 배포판의 Play/Popple.exe는 1,578,832바이트로 동일하다. 로더가 원본의 SHA-256을 다시 검사하고 LE의 오브젝트와 페이지 테이블을 확인한다. Watcom 심볼로 찾은 파일 위치에서 좌표를 읽는다. Windows 또는 DOS 코드를 기기에서 실행하지 않는다.
+- initViewPlayerStage0의 기본 입구는 민 (1180, 1132), 맥스 (1165, 1120), 초기 카메라 (1112, 1000)다. 시험 플레이는 민으로 시작한다. B는 같은 위치에서 캐릭터를 바꾼다.
+- createObjects0에서 같은 위치를 공유하는 분기를 합쳐 좌표 41개를 읽는다. Disc1 2개, Trans1 3개, Stander1 1개, ExpCondenser 2개, ConveyerController 2개, StageGate 1개, Trash1 30개다. 조건부 이벤트와 나머지 장식은 제외했다.
+- processViewXY의 축별 네 단계 이동량과 processStage0ViewBackXY의 경계 및 배경 스크롤 계산을 적용했다. 320×200 픽셀을 4:3으로 표시한다. StageGate의 위치 (3014, 928)를 기준으로 입장 범위를 검사한다. 적 여섯을 모두 쓰러뜨려야 열리는 조건과 나머지 전투 규칙은 시험용이다.
+- PC 배포판은 POPPAK01 묶음으로 제공된다. 0.4는 이 묶음에서 HD 그래픽이나 지형을 읽지 않는다. 기본 화면은 오프닝의 116번째 프레임과 iOS용 도트 그래픽을 사용한다. 통행 구역과 오르막은 오브젝트 좌표를 참고해 근사했다.
+- 개별 리소스가 제공되는 개발 환경을 위해 stage-maps/MAP000.png와 MAP000.DAT, FLOOR0.DAT 읽기 경로를 추가했다. 맵은 전체 필드를 일정한 정수 배율로 그린 이미지여야 한다. 지형은 한 변 8픽셀인 7바이트 셀과 원본 BlockType1, BlockType2를 사용한다. 제공된 PC판에 이 개별 파일이 없어 실제 원작 지도와의 정합성은 검증하지 못했다.
+- CI는 가상 배치로 경계, 두 종류의 경사, 피격과 재시작, 두 캐릭터의 출구 도달을 검사한다. 로컬에서는 제공된 PC판의 실제 Popple.exe 및 Scene.pop으로 같은 테스트를 진행했다. PC판과의 프레임 단위 일치나 실기기 동작까지 입증하는 테스트는 아니다.
+
+## 남은 작업
+
+원작 HD 맵과 충돌 데이터를 사용할 수 있는 공식 리소스 경로를 확보하고 PC판에서 같은 입력을 재생해 위치와 상태를 대조해야 한다. 원작 적 행동, 이벤트 분기와 다음 스테이지 로드는 별도 이식이 필요하다.

@@ -54,6 +54,12 @@ private final class PracticeSession: ObservableObject {
     @Published var muted = false
     @Published var notice = ""
     private(set) var game = EPPractice()
+    private(set) var stage: Stage?
+    private(set) var state = EPStageState()
+    private(set) var inStage = false
+    private var loadingError = ""
+    @Published var ready = false
+    private var stagePixels = [UInt8](repeating: 0, count: 320*200*4)
     private var pending = Set<PadKey>()
     private var previous = Set<PadKey>()
     private var controllers = [GCController]()
@@ -77,8 +83,15 @@ private final class PracticeSession: ObservableObject {
         try? session.setActive(true)
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let frames = titleFrames(play, reduceMotion: reduceMotion)
+            let loaded = Result { try Stage(play: play) }
             DispatchQueue.main.async { [weak self] in
                 guard let self = self, self.audio != nil else { return }
+                switch loaded {
+                case .success(let stage): self.stage = stage
+                case .failure(let error): self.loadingError = error.localizedDescription
+                }
+                self.ready = true
+                self.notice = self.loadingError
                 self.intro = frames
                 self.revealStart = self.now
                 if frames.isEmpty { self.notice = "오프닝 영상을 열 수 없습니다. 폴더를 확인하세요." }
@@ -95,6 +108,7 @@ private final class PracticeSession: ObservableObject {
         sounds.values.forEach { $0.stop() }
         sounds.removeAll()
         audio = nil
+        stage = nil
         intro.removeAll()
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
@@ -145,6 +159,8 @@ private final class PracticeSession: ObservableObject {
 
     func titlePage() {
         page = .title
+        inStage = false
+        screen = nil
         music?.stop()
         buttons = []
         pending = []
@@ -152,12 +168,23 @@ private final class PracticeSession: ObservableObject {
         previous = allKeys
         sound("SELECT3")
     }
-    func begin(_ players: Int) {
-        selected = players-1
+    func begin(_ index: Int) {
+        selected = index
+        let players = index == 2 ? 2 : 1
+        if index == 0 {
+            guard let stage = stage else {
+                notice = ready ? loadingError : "첫 맵을 준비하고 있습니다."
+                return
+            }
+            ep_stage_reset(stage.engine)
+        }
+        inStage = index == 0
         guard players != 2 || padCount > 0 else {
             notice = "둘이서 연습하려면 게임패드를 한 대 이상 연결하세요."
             return
         }
+        pending = []
+        buttons = []
         ep_practice_begin(&game, Int32(players))
         render()
         startMusic()
@@ -222,7 +249,15 @@ private final class PracticeSession: ObservableObject {
         return n
     }
     private func render() {
-        if ep_practice_draw(&game, &pixels, 331776) != 0 { screen = rgba(pixels, 384, 216) }
+        if inStage, let stage = stage {
+            state = ep_stage_state(stage.engine)
+            game.one.heavy = state.hero.heavy
+            if ep_stage_draw(stage.engine, &stagePixels, 256000, stage.background == nil ? 0 : 1) != 0 {
+                screen = rgba(stagePixels, 320, 200)
+            }
+        } else if ep_practice_draw(&game, &pixels, 331776) != 0 {
+            screen = rgba(pixels, 384, 216)
+        }
     }
 
     func frame(dismiss: () -> Void) {
@@ -240,16 +275,16 @@ private final class PracticeSession: ObservableObject {
                 }
             }
             if pressed.contains(.up) || pressed.contains(.down) {
-                selected = 1-selected
+                selected = (selected + (pressed.contains(.up) ? 2 : 1)) % 3
                 notice = ""
                 sound("SELECT1")
             }
-            if pressed.contains(.a) || pressed.contains(.start) { begin(selected+1) }
+            if pressed.contains(.a) || pressed.contains(.start) { begin(selected) }
             else if pressed.contains(.b) { dismiss() }
         case .paused, .complete:
             if pressed.contains(.b) { titlePage() }
             else if pressed.contains(.a) || pressed.contains(.start) {
-                if page == .complete { begin(Int(game.players)) }
+                if page == .complete { begin(selected) }
                 else { resume() }
             }
         case .playing:
@@ -266,17 +301,27 @@ private final class PracticeSession: ObservableObject {
             one.formUnion(buttons)
             var events: UInt32 = 0
             while accumulated >= step {
-                events |= ep_practice_tick(&game, bits(one.union(pending)), bits(two), autoPick ? 1 : 0)
+                let p1 = bits(one.union(pending))
+                if inStage, let stage = stage {
+                    events |= ep_stage_tick(stage.engine, p1)
+                } else {
+                    events |= ep_practice_tick(&game, p1, bits(two), autoPick ? 1 : 0)
+                }
                 pending.removeAll()
                 accumulated -= step
             }
+            if events & UInt32(EP_STAGE_DAMAGE) != 0 { sound("HITH") }
+            if events & UInt32(EP_STAGE_BREAK) != 0 { sound("ENEMYDIE") }
             if events & UInt32(EP_SOUND_PICK) != 0 { sound("PICKGEM") }
             else if events & UInt32(EP_SOUND_HIT) != 0 { sound("HITM") }
             else if events & UInt32(EP_SOUND_SWING) != 0 { sound("WHIP") }
             if events & UInt32(EP_SOUND_JUMP) != 0 { sound("JUMPS1") }
             if events & UInt32(EP_SOUND_SWAP) != 0 { sound("ITEMCHAN") }
             render()
-            if game.score == Int32(EP_GOAL) { page = .complete; music?.pause() }
+            if (inStage && state.complete != 0) || (!inStage && game.score == Int32(EP_GOAL)) {
+                page = .complete
+                music?.pause()
+            }
         }
     }
 }
@@ -342,13 +387,15 @@ struct PracticeView: View {
                         Text("POPPLE").font(.system(size: min(76,size.width*0.11,size.height*0.16),
                                                      weight: .black, design: .rounded)).italic()
                             .foregroundStyle(.white).shadow(color: .purple, radius: 0, y: 4)
-                        Text("조작 연습  ·  iOS 0.3").font(.subheadline.bold()).foregroundStyle(.mint)
-                        choice(0, "혼자 하기", "person.fill")
-                        choice(1, "둘이서 하기", "person.2.fill")
+                        Text("MAP000  /  iOS 0.4").font(.subheadline.bold()).foregroundStyle(.mint)
+                        choice(0, session.ready ? "첫 맵 · 1인 시험 플레이" : "첫 맵 준비 중…", "play.fill")
+                            .disabled(!session.ready || session.stage == nil)
+                        choice(1, "혼자 연습", "person.fill")
+                        choice(2, "둘이서 연습", "person.2.fill")
                         Text(session.notice.isEmpty ? padHint : session.notice)
                             .foregroundStyle(session.notice.isEmpty ? Color.secondary : amber)
                             .font(.footnote).fixedSize(horizontal: false, vertical: true)
-                        Text("연습 전용입니다. 원작 스테이지는 아직 지원하지 않습니다.")
+                        Text("원본의 시작 위치와 적 배치를 사용합니다. 전투와 통행 판정은 시험용이며 PAK의 HD 그래픽은 아직 지원하지 않습니다.")
                             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                     .padding(size.height<450 ? 12 : 22)
@@ -368,7 +415,7 @@ struct PracticeView: View {
     }
     private func choice(_ index: Int, _ text: String, _ icon: String) -> some View {
         let hot = session.selected == index
-        return Button { session.begin(index+1) } label: {
+        return Button { session.begin(index) } label: {
             HStack {
                 Image(systemName: icon).frame(width: 28)
                 Text(text)
@@ -381,34 +428,43 @@ struct PracticeView: View {
         }
     }
     private func room(_ size: CGSize) -> some View {
-        let side = size.height < 470 && size.width > 520
-        let padSize = max(80,min(174,side ? size.width*0.175 : min(size.width*0.4,size.height*0.22)))
+        let side = size.width > 520 && (size.height < 470 || (session.inStage && size.width > size.height * 1.2))
+        let padRatio: CGFloat = session.inStage ? 0.146 : 0.175
+        let controls = side ? size.width*padRatio : min(size.width*0.4,size.height*0.22)
+        let padSize = max(90,min(174,controls))
         let solo = session.game.players == 1
+        let ratio: CGFloat = session.inStage ? 4.0/3.0 : 16.0/9.0
         let w = min(size.width - (side ? padSize*2+12 : 0),
-                    max(60,size.height - (side ? 54 : padSize+104))*16/9)
+                    max(60,size.height - (side ? 54 : padSize+104))*ratio)
         return VStack(spacing: side ? 2 : 9) {
             HStack(spacing: 10) {
                 Text(solo ? (session.game.one.heavy == 0 ? "1P  민" : "1P  맥스") : "1P 민  +  2P 맥스")
                     .foregroundStyle(.mint)
                 Spacer()
-                Image(systemName: "diamond.fill").foregroundStyle(.purple)
-                Text("\(session.game.score) / 5").monospacedDigit()
+                if session.inStage {
+                    stageStats
+                } else {
+                    Image(systemName: "diamond.fill").foregroundStyle(.purple)
+                    Text("\(session.game.score) / 5").monospacedDigit()
+                }
                 Button { session.pause() } label: {
                     Image(systemName: "pause.fill").frame(width: 44,height: 44)
                 }.accessibilityLabel("일시 정지")
             }.font(.subheadline.bold()).padding(.horizontal, 12)
-            HStack(spacing: 4) {
+            HStack(alignment: session.inStage ? .bottom : .center, spacing: 4) {
                 if side { stick(padSize) }
                 ZStack(alignment: .top) {
+                    if session.inStage, let map = session.stage?.background {
+                        mapLayer(map,width: w,height: w/ratio)
+                    }
                     if let image = session.screen {
                         Image(decorative: image, scale: 1).interpolation(.none).resizable()
                     }
-                    Text(session.game.health > 0 ? "과녁 근처에서 X로 공격" :
-                            (session.autoPick ? "보라색 구슬 위로 이동" : "구슬 가까이에서 X로 줍기"))
+                    Text(hint)
                         .font(.caption.bold()).foregroundStyle(.white)
                         .padding(.horizontal,10).padding(.vertical,4)
                         .background(.black.opacity(0.64),in: Capsule()).padding(.top,5)
-                }.frame(width: w, height: w*9/16).clipped()
+                }.frame(width: w, height: w/ratio).clipped()
                 if side { actions(padSize) }
             }
             if !side {
@@ -418,6 +474,42 @@ struct PracticeView: View {
                     actions(padSize)
                 }.padding(.horizontal, 14).padding(.top, 6)
             }
+        }
+    }
+
+    private func mapLayer(_ image: CGImage, width: CGFloat, height: CGFloat) -> some View {
+        let sx = width/320, sy = height/200
+        let state = session.state
+        return Image(decorative: image, scale: 1).resizable()
+            .frame(width: CGFloat(state.mapWidth)*sx,height: CGFloat(state.mapHeight)*sy)
+            .offset(x: -CGFloat(state.cameraX)*sx,y: -CGFloat(state.cameraY)*sy)
+            .frame(width: width,height: height,alignment: .topLeading).clipped()
+    }
+
+    private var stageStats: some View {
+        HStack(spacing: 7) {
+            Image(systemName: "heart.fill").foregroundStyle(.pink)
+            Text("\(session.state.hero.hp)").monospacedDigit()
+            HStack(spacing: 2) {
+                ForEach(0..<8, id: \.self) { i in
+                    Capsule().fill(i < Int(session.state.hero.hp) ? Color.pink : Color.white.opacity(0.16))
+                        .frame(width: 5,height: 12)
+                }
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "scope").foregroundStyle(amber)
+            Text("\(session.state.defeated) / \(session.state.enemies)").monospacedDigit()
+        }
+    }
+    private var hint: String {
+        if !session.inStage {
+            return session.game.health > 0 ? "과녁 근처에서 X로 공격" :
+                (session.autoPick ? "보라색 구슬 위로 이동" : "구슬 가까이에서 X로 줍기")
+        }
+        switch session.state.phase {
+        case 1: return "X 공격  ·  A 점프 회피"
+        case 2: return "출구의 민트색 발판 위로 이동"
+        default: return session.state.defeated == 0 ? "MAP000  ·  화살표를 따라 이동" : "빨간 축전기를 치면 체력 회복"
         }
     }
 
@@ -466,6 +558,11 @@ struct PracticeView: View {
             .onEnded { _ in session.touch(key,false) })
     }
 
+    private var resultTitle: String {
+        if !session.inStage { return "연습 완료  ·  5 / 5" }
+        return session.state.complete > 0 ? "MAP000  ·  출구 도착" : "다시 도전해 보세요"
+    }
+
     private var pausePanel: some View {
         let complete = session.page == .complete
         let blocked = session.game.players == 2 && session.padCount == 0
@@ -473,13 +570,19 @@ struct PracticeView: View {
             Color.black.opacity(0.84).ignoresSafeArea()
             ScrollView {
                 VStack(spacing: 15) {
-                    Text(complete ? "연습 완료  ·  5 / 5" : "일시 정지").font(.title2.bold())
+                    Text(complete ? resultTitle : "일시 정지").font(.title2.bold())
                     if blocked { Text("게임패드를 다시 연결하세요.").foregroundStyle(amber) }
-                    Button(complete ? "다시 연습" : "계속하기") {
-                        if complete { session.begin(Int(session.game.players)) }
+                    Button(complete ? "다시 시작" : "계속하기") {
+                        if complete { session.begin(session.selected) }
                         else { session.resume() }
                     }.disabled(blocked).buttonStyle(.borderedProminent).tint(.mint).foregroundStyle(.black)
-                    Toggle("구슬 자동 줍기", isOn: $session.autoPick)
+                    if session.inStage {
+                        Text("MAP000  ·  " + (session.stage?.background == nil ? "대체 그래픽" : "개별 맵 이미지") +
+                             (session.state.hasFloor == 0 ? "  ·  시험 지형" : "  ·  FLOOR0"))
+                            .font(.footnote).foregroundStyle(.secondary)
+                    } else {
+                        Toggle("구슬 자동 줍기", isOn: $session.autoPick)
+                    }
                     HStack {
                         Button(session.hiphop ? "음악  힙합" : "음악  기본") { session.changeTrack() }
                         Spacer()

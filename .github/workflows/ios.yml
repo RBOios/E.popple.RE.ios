@@ -39,6 +39,8 @@ jobs:
           python3 Tests/test_media.py
           c++ -std=c++17 -Wall -Wextra -O2 Core/EPPractice.cpp Tests/practice.cpp -o "$RUNNER_TEMP/practice"
           (cd "$RUNNER_TEMP" && ./practice)
+          c++ -std=c++17 -Wall -Wextra -O2 Tests/stage.cpp Core/EPFilm.cpp -o "$RUNNER_TEMP/stage"
+          "$RUNNER_TEMP/stage"
       - name: Build for iPhone and iPad
         run: bash Tools/build-ipa.sh
       - name: Upload unsigned IPA
