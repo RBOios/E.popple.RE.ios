@@ -42,7 +42,7 @@ fs::path loose(const fs::path &play,const char *name) {
     for (const char *folder:{"Remaster/assets/raw/da5","Remaster/assets/raw/DA5","Remaster/assets/maps",""}) {
         auto at=play;
         bool valid=true;
-        for(auto &part:fs::path(folder)) {
+        for(const auto &part:fs::path(folder)) {
             at/=part;
             if(!fs::is_directory(fs::symlink_status(at))) { valid=false;break; }
         }
