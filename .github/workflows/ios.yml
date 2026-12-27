@@ -2,6 +2,15 @@ name: Build unsigned IPA
 
 on:
   workflow_dispatch:
+    inputs:
+      macos_runner:
+        description: "Mac runner for the iOS arm64 build"
+        type: choice
+        required: true
+        default: macos-15-intel
+        options:
+          - macos-15-intel
+          - macos-15
   push:
     branches: [main, master]
 
@@ -10,7 +19,7 @@ permissions:
 
 jobs:
   ios:
-    runs-on: macos-15
+    runs-on: ${{ inputs.macos_runner == 'macos-15' && 'macos-15' || 'macos-15-intel' }}
     timeout-minutes: 25
     steps:
       - name: Check out project
@@ -19,6 +28,7 @@ jobs:
           persist-credentials: false
       - name: Check Xcode and project
         run: |
+          uname -m
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
           plutil -lint App/Info.plist Resources/PrivacyInfo.xcprivacy EPPort.xcodeproj/project.pbxproj
