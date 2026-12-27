@@ -1,0 +1,207 @@
+// !$*UTF8*$!
+{
+  archiveVersion = 1;
+  classes = {};
+  objectVersion = 56;
+  objects = {
+    E9F0A000DD001127A0000014 = {
+      isa = PBXFileReference;
+      lastKnownFileType = sourcecode.swift; path = "App/EPPortApp.swift"; sourceTree = "<group>";
+    };
+    E9F0A000DD001127A0000028 = {
+      isa = PBXBuildFile;
+      fileRef = E9F0A000DD001127A0000014;
+    };
+    E9F0A000DD001127A0000015 = {
+      isa = PBXFileReference;
+      lastKnownFileType = sourcecode.swift; path = "App/Installation.swift"; sourceTree = "<group>";
+    };
+    E9F0A000DD001127A0000029 = {
+      isa = PBXBuildFile;
+      fileRef = E9F0A000DD001127A0000015;
+    };
+    E9F0A000DD001127A0000016 = {
+      isa = PBXFileReference;
+      lastKnownFileType = sourcecode.swift; path = "App/AudioView.swift"; sourceTree = "<group>";
+    };
+    E9F0A000DD001127A000002A = {
+      isa = PBXBuildFile;
+      fileRef = E9F0A000DD001127A0000016;
+    };
+    E9F0A000DD001127A0000017 = {
+      isa = PBXFileReference;
+      lastKnownFileType = sourcecode.swift; path = "App/PadView.swift"; sourceTree = "<group>";
+    };
+    E9F0A000DD001127A000002B = {
+      isa = PBXBuildFile;
+      fileRef = E9F0A000DD001127A0000017;
+    };
+    E9F0A000DD001127A0000018 = {
+      isa = PBXFileReference;
+      lastKnownFileType = sourcecode.cpp.cpp; path = "Core/EPImport.cpp"; sourceTree = "<group>";
+    };
+    E9F0A000DD001127A000002C = {
+      isa = PBXBuildFile;
+      fileRef = E9F0A000DD001127A0000018;
+    };
+    E9F0A000DD001127A0000019 = {
+      isa = PBXFileReference;
+      lastKnownFileType = text; path = "Resources/epfiles.tsv"; sourceTree = "<group>";
+    };
+    E9F0A000DD001127A000002D = {
+      isa = PBXBuildFile;
+      fileRef = E9F0A000DD001127A0000019;
+    };
+    E9F0A000DD001127A000001A = {
+      isa = PBXFileReference;
+      lastKnownFileType = folder.assetcatalog; path = "Resources/Assets.xcassets"; sourceTree = "<group>";
+    };
+    E9F0A000DD001127A000002E = {
+      isa = PBXBuildFile;
+      fileRef = E9F0A000DD001127A000001A;
+    };
+    E9F0A000DD001127A000001B = {
+      isa = PBXFileReference;
+      lastKnownFileType = text.xml; path = "Resources/PrivacyInfo.xcprivacy"; sourceTree = "<group>";
+    };
+    E9F0A000DD001127A000002F = {
+      isa = PBXBuildFile;
+      fileRef = E9F0A000DD001127A000001B;
+    };
+    E9F0A000DD001127A000001C = {
+      isa = PBXFileReference;
+      lastKnownFileType = sourcecode.c.h; path = "Core/EPImport.h"; sourceTree = "<group>";
+    };
+    E9F0A000DD001127A000001D = {
+      isa = PBXFileReference;
+      lastKnownFileType = text.plist.xml; path = "App/Info.plist"; sourceTree = "<group>";
+    };
+    E9F0A000DD001127A0000001 = {
+      isa = PBXProject;
+      attributes = { LastUpgradeCheck = 1600; BuildIndependentTargetsInParallel = YES; };
+      buildConfigurationList = E9F0A000DD001127A000000A;
+      compatibilityVersion = "Xcode 14.0";
+      developmentRegion = ko; hasScannedForEncodings = 0;
+      knownRegions = ( ko, en, Base, );
+      mainGroup = E9F0A000DD001127A0000003;
+      productRefGroup = E9F0A000DD001127A0000004;
+      projectDirPath = ""; projectRoot = "";
+      targets = ( E9F0A000DD001127A0000002, );
+    };
+    E9F0A000DD001127A0000002 = {
+      isa = PBXNativeTarget;
+      buildConfigurationList = E9F0A000DD001127A000000B;
+      buildPhases = ( E9F0A000DD001127A0000006, E9F0A000DD001127A0000007, E9F0A000DD001127A0000008, );
+      buildRules = (); dependencies = (); name = EPPort; productName = EPPort;
+      productReference = E9F0A000DD001127A0000005; productType = "com.apple.product-type.application";
+    };
+    E9F0A000DD001127A0000003 = {
+      isa = PBXGroup;
+      children = ( E9F0A000DD001127A0000014, E9F0A000DD001127A0000015, E9F0A000DD001127A0000016, E9F0A000DD001127A0000017, E9F0A000DD001127A0000018, E9F0A000DD001127A0000019, E9F0A000DD001127A000001A, E9F0A000DD001127A000001B, E9F0A000DD001127A000001C, E9F0A000DD001127A000001D, E9F0A000DD001127A0000004, ); sourceTree = "<group>";
+    };
+    E9F0A000DD001127A0000004 = {
+      isa = PBXGroup;
+      children = ( E9F0A000DD001127A0000005, ); name = Products; sourceTree = "<group>";
+    };
+    E9F0A000DD001127A0000005 = {
+      isa = PBXFileReference;
+      explicitFileType = wrapper.application; includeInIndex = 0; path = EPPort.app; sourceTree = BUILT_PRODUCTS_DIR;
+    };
+    E9F0A000DD001127A0000006 = {
+      isa = PBXSourcesBuildPhase;
+      buildActionMask = 2147483647; files = ( E9F0A000DD001127A0000028, E9F0A000DD001127A0000029, E9F0A000DD001127A000002A, E9F0A000DD001127A000002B, E9F0A000DD001127A000002C, ); runOnlyForDeploymentPostprocessing = 0;
+    };
+    E9F0A000DD001127A0000007 = {
+      isa = PBXFrameworksBuildPhase;
+      buildActionMask = 2147483647; files = (  ); runOnlyForDeploymentPostprocessing = 0;
+    };
+    E9F0A000DD001127A0000008 = {
+      isa = PBXResourcesBuildPhase;
+      buildActionMask = 2147483647; files = ( E9F0A000DD001127A000002D, E9F0A000DD001127A000002E, E9F0A000DD001127A000002F, ); runOnlyForDeploymentPostprocessing = 0;
+    };
+    E9F0A000DD001127A000000A = {
+      isa = XCConfigurationList;
+      buildConfigurations = ( E9F0A000DD001127A000000C, E9F0A000DD001127A000000D, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release;
+    };
+    E9F0A000DD001127A000000B = {
+      isa = XCConfigurationList;
+      buildConfigurations = ( E9F0A000DD001127A000000E, E9F0A000DD001127A000000F, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release;
+    };
+    E9F0A000DD001127A000000C = {
+      isa = XCBuildConfiguration;
+      buildSettings = {
+        CLANG_CXX_LANGUAGE_STANDARD = "c++17";
+        CLANG_CXX_LIBRARY = "libc++";
+        CLANG_ENABLE_MODULES = YES;
+        CLANG_ENABLE_OBJC_ARC = YES;
+        GCC_ENABLE_CPP_EXCEPTIONS = YES;
+        IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+        SDKROOT = iphoneos;
+        SWIFT_VERSION = 5.0;
+        SWIFT_STRICT_CONCURRENCY = minimal;
+        SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+        DEBUG_INFORMATION_FORMAT = dwarf;
+        GCC_OPTIMIZATION_LEVEL = 0;
+        ONLY_ACTIVE_ARCH = YES;
+      }; name = Debug;
+    };
+    E9F0A000DD001127A000000E = {
+      isa = XCBuildConfiguration;
+      buildSettings = {
+        ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+        CODE_SIGN_STYLE = Automatic;
+        CURRENT_PROJECT_VERSION = 1;
+        GENERATE_INFOPLIST_FILE = NO;
+        INFOPLIST_FILE = App/Info.plist;
+        LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks",);
+        MARKETING_VERSION = 0.1.0;
+        OTHER_LDFLAGS = ("$(inherited)", "-lz", "-lc++",);
+        PRODUCT_BUNDLE_IDENTIFIER = local.ephd01.ios;
+        PRODUCT_NAME = "$(TARGET_NAME)";
+        SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+        SUPPORTS_MACCATALYST = NO;
+        SWIFT_OBJC_BRIDGING_HEADER = Core/EPImport.h;
+        TARGETED_DEVICE_FAMILY = "1,2";
+      }; name = Debug;
+    };
+    E9F0A000DD001127A000000D = {
+      isa = XCBuildConfiguration;
+      buildSettings = {
+        CLANG_CXX_LANGUAGE_STANDARD = "c++17";
+        CLANG_CXX_LIBRARY = "libc++";
+        CLANG_ENABLE_MODULES = YES;
+        CLANG_ENABLE_OBJC_ARC = YES;
+        GCC_ENABLE_CPP_EXCEPTIONS = YES;
+        IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+        SDKROOT = iphoneos;
+        SWIFT_VERSION = 5.0;
+        SWIFT_STRICT_CONCURRENCY = minimal;
+        SWIFT_OPTIMIZATION_LEVEL = "-O";
+        SWIFT_COMPILATION_MODE = wholemodule;
+        DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+        VALIDATE_PRODUCT = YES;
+      }; name = Release;
+    };
+    E9F0A000DD001127A000000F = {
+      isa = XCBuildConfiguration;
+      buildSettings = {
+        ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+        CODE_SIGN_STYLE = Automatic;
+        CURRENT_PROJECT_VERSION = 1;
+        GENERATE_INFOPLIST_FILE = NO;
+        INFOPLIST_FILE = App/Info.plist;
+        LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks",);
+        MARKETING_VERSION = 0.1.0;
+        OTHER_LDFLAGS = ("$(inherited)", "-lz", "-lc++",);
+        PRODUCT_BUNDLE_IDENTIFIER = local.ephd01.ios;
+        PRODUCT_NAME = "$(TARGET_NAME)";
+        SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+        SUPPORTS_MACCATALYST = NO;
+        SWIFT_OBJC_BRIDGING_HEADER = Core/EPImport.h;
+        TARGETED_DEVICE_FAMILY = "1,2";
+      }; name = Release;
+    };
+  };
+  rootObject = E9F0A000DD001127A0000001;
+}
