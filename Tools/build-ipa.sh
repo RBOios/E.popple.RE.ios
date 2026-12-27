@@ -6,6 +6,9 @@ derived="$out/DerivedData"
 app="$derived/Build/Products/Release-iphoneos/EPPort.app"
 stage="$out/package"
 mkdir -p "$out"
+xcrun --sdk macosx swiftc -swift-version 5 -parse-as-library \
+  App/SessionLog.swift Tests/SessionLogTest.swift -o "$out/test-session-log"
+"$out/test-session-log"
 rm -rf "$stage" "$app"
 rm -f "$out/EPPort-unsigned.ipa"
 xcodebuild -project EPPort.xcodeproj -scheme EPPort \

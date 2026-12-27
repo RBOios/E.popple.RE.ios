@@ -3,12 +3,26 @@ import UniformTypeIdentifiers
 
 @main
 struct EPPortApp: App {
+    @Environment(\.scenePhase) private var phase
     @StateObject private var install = Installation()
+
+    init() {
+        // Create the log before restoring the data folder, even on a first launch.
+        _ = SessionLog.shared
+    }
+
     var body: some Scene {
         WindowGroup {
             Dashboard(store: install)
                 .preferredColorScheme(.dark)
                 .tint(.mint)
+        }
+        .onChange(of: phase) { state in
+            switch state {
+            case .active: SessionLog.record("앱 활성화")
+            case .background: SessionLog.record("백그라운드 진입")
+            default: break
+            }
         }
     }
 }
@@ -35,7 +49,7 @@ struct Dashboard: View {
                         Image(systemName: "square.stack.3d.up.fill")
                         Text("EP   /   iOS").tracking(2)
                         Spacer()
-                        Text("PORT   0.4").font(.caption.monospacedDigit())
+                        Text("PORT   \(SessionLog.version)").font(.caption.monospacedDigit())
                     }
                     .font(.subheadline.bold()).foregroundStyle(Color.mint)
                     VStack(alignment: .leading, spacing: 8) {
@@ -60,6 +74,7 @@ struct Dashboard: View {
                         }
                         NavigationLink {
                             PadView()
+                                .onAppear { SessionLog.record("입력 테스트 열기") }
                         } label: {
                             option("gamecontroller.fill", "입력 테스트", "터치 · 블루투스 게임패드")
                         }
@@ -73,6 +88,7 @@ struct Dashboard: View {
                         .opacity(store.present && !store.busy ? 1 : 0.45)
                     }
                     .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 20))
+                    logPanel
                     if store.hasCopy && !store.busy {
                         Button("앱 내부 복사본 삭제",role: .destructive) { deleting = true }
                             .font(.footnote).padding(.vertical, 8)
@@ -100,6 +116,22 @@ struct Dashboard: View {
                 Button("복사본 삭제", role: .destructive) { store.remove() }
                 Button("취소", role: .cancel) {}
             } message: { Text("파일 앱의 데이터 폴더와 원본 ZIP은 그대로 남습니다.") }
+        }
+    }
+
+    @ViewBuilder private var logPanel: some View {
+        if let url = SessionLog.shared?.url {
+            VStack(alignment: .leading, spacing: 6) {
+                ShareLink(item: url) {
+                    Label("실행 로그 공유", systemImage: "square.and.arrow.up")
+                        .font(.subheadline.bold()).padding(.vertical, 8)
+                }
+                Text("앱을 완전히 종료하고 다시 열면 EPPort.log를 덮어씁니다.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+        } else {
+            Text("실행 로그를 만들지 못했습니다. 기기의 저장 공간을 확인하세요.")
+                .font(.footnote).foregroundStyle(.orange)
         }
     }
 

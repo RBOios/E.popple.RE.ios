@@ -11,6 +11,8 @@ with zipfile.ZipFile(sys.argv[1]) as ipa:
     assert info["CFBundleExecutable"] == "EPPort" and info["CFBundlePackageType"] == "APPL"
     assert info["CFBundleSupportedPlatforms"] == ["iPhoneOS"]
     assert info["CFBundleIdentifier"] == "local.ephd01.ios"
+    assert info["UIFileSharingEnabled"] and info["LSSupportsOpeningDocumentsInPlace"]
+    assert not any(name.endswith(".log") for name in ipa.namelist())
     binary = ipa.read(prefix+"EPPort")
     magic,cpu,_,kind = struct.unpack_from("<IIII", binary)
     assert (magic,cpu,kind) == (0xfeedfacf,0x0100000c,2), "Expected arm64 device Mach-O"

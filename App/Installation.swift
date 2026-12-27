@@ -165,6 +165,7 @@ private final class FolderLink {
             UserDefaults.standard.set(bytes, forKey: Self.key)
             persistent = true
         } catch {
+            SessionLog.record("폴더 접근 권한 저장 실패", error: error)
             Self.forget()
             persistent = false
         }
@@ -268,11 +269,22 @@ final class Installation: ObservableObject {
     var play: URL { link?.play ?? DataStore.installed.appendingPathComponent("Play", isDirectory: true) }
 
     init() {
-        queue.async { try? DataStore.prepare() }
+        SessionLog.record(hasCopy ? "내부 복사본 확인 · \(edition.label)" : "내부 복사본 없음")
+        queue.async {
+            do { try DataStore.prepare() }
+            catch { SessionLog.record("내부 저장소 준비 실패", error: error) }
+        }
         if FolderLink.saved { perform(.restore) }
     }
 
-    func showError(_ error: Error) {
+    func showError(_ error: Error, operation: String = "파일 선택") {
+        if let problem = error as? Problem {
+            // The importer puts the affected path after a bullet. Keep just the reason.
+            let reason = problem.reason.prefix { $0 != "•" && !$0.isNewline && $0 != "/" }
+            SessionLog.record("\(operation) 실패 · \(reason)")
+        } else {
+            SessionLog.record("\(operation) 실패", error: error)
+        }
         message = error.localizedDescription
         failed = true
     }
@@ -309,6 +321,8 @@ final class Installation: ObservableObject {
         case .folder: item = "데이터 폴더 확인 중"
         case .restore: item = "폴더 다시 연결 중"
         }
+        let operation = item
+        SessionLog.record(operation)
         UIApplication.shared.isIdleTimerDisabled = true
         let work = Work { [weak self] file, fraction in
             DispatchQueue.main.async {
@@ -348,15 +362,15 @@ final class Installation: ObservableObject {
                     } else {
                         self.message = "\(target.count)개 파일의 크기와 SHA-256이 모두 일치합니다."
                     }
+                    SessionLog.record("\(operation) 성공 · \(self.edition.label) · \(self.edition.count)개 파일")
                 case .failure(let error) where error is CancellationError:
+                    SessionLog.record("\(operation) 취소")
                     self.message = "작업을 취소했습니다."
                 case .failure(let error):
+                    self.showError(error, operation: operation)
                     if case .restore = job {
-                        self.failed = true
                         self.message = "저장한 폴더를 열지 못했습니다. 데이터 폴더를 다시 선택하세요."
                         if self.hasCopy { self.message += "\n현재 앱 내부 복사본을 사용합니다." }
-                    } else {
-                        self.showError(error)
                     }
                 }
             }
@@ -367,6 +381,7 @@ final class Installation: ObservableObject {
         guard !busy, linked else { return }
         FolderLink.forget()
         link = nil
+        SessionLog.record("폴더 연결 해제")
         if hasCopy { edition = DataStore.edition }
         failed = false
         message = hasCopy ? "폴더 연결을 해제하고 앱 내부 복사본으로 돌아왔습니다." : "연결만 해제했습니다. 원본 폴더는 그대로 남아 있습니다."
@@ -377,9 +392,10 @@ final class Installation: ObservableObject {
         do {
             // Always use the fixed private path. Never delete the active Play URL.
             try FileManager.default.removeItem(at: DataStore.installed)
+            SessionLog.record("내부 복사본 삭제")
             hasCopy = false
             failed = false
             message = "앱 내부 복사본만 지웠습니다."
-        } catch { showError(error) }
+        } catch { showError(error, operation: "내부 복사본 삭제") }
     }
 }

@@ -56,6 +56,7 @@ private final class FilmPlayer: ObservableObject {
     }
 
     func load(_ next: Clip, from folder: URL) {
+        SessionLog.record("원작 영상 열기 · \(next.title)")
         close()
         base = folder
         clip = next
@@ -188,6 +189,9 @@ struct FilmView: View {
         .onReceive(frames) { _ in player.step() }
         .onChange(of: phase) { if $0 != .active { player.pause() } }
         .onChange(of: player.playing) { UIApplication.shared.isIdleTimerDisabled = $0 }
+        .onChange(of: player.error) { message in
+            if !message.isEmpty { SessionLog.record("영상 오류 · \(player.clip.title) · \(player.index) 프레임 · \(message)") }
+        }
         .onDisappear {
             player.close()
             UIApplication.shared.isIdleTimerDisabled = false

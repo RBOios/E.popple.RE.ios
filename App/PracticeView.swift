@@ -77,6 +77,7 @@ private final class PracticeSession: ObservableObject {
     private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
 
     func open(_ play: URL, reduceMotion: Bool) {
+        SessionLog.record("타이틀 열기 · MAP000 불러오기")
         audio = play.appendingPathComponent("Remaster/assets/audio")
         let session = AVAudioSession.sharedInstance()
         try? session.setCategory(.playback, mode: .default)
@@ -87,14 +88,23 @@ private final class PracticeSession: ObservableObject {
             DispatchQueue.main.async { [weak self] in
                 guard let self = self, self.audio != nil else { return }
                 switch loaded {
-                case .success(let stage): self.stage = stage
-                case .failure(let error): self.loadingError = error.localizedDescription
+                case .success(let stage):
+                    self.stage = stage
+                    let map = ep_stage_state(stage.engine)
+                    let background = stage.background == nil ? "기본" : "PNG"
+                    SessionLog.record("MAP000 준비 완료 · \(map.mapWidth)×\(map.mapHeight) · 배경 \(background) · 지형 \(map.hasFloor) · 적 \(map.enemies)")
+                case .failure(let error):
+                    self.loadingError = error.localizedDescription
+                    SessionLog.record("MAP000 불러오기 실패", error: error)
                 }
                 self.ready = true
                 self.notice = self.loadingError
                 self.intro = frames
                 self.revealStart = self.now
-                if frames.isEmpty { self.notice = "오프닝 영상을 열 수 없습니다. 폴더를 확인하세요." }
+                if frames.isEmpty {
+                    SessionLog.record("타이틀 영상 불러오기 실패")
+                    self.notice = "오프닝 영상을 열 수 없습니다. 폴더를 확인하세요."
+                }
                 if self.page == .title { self.sound("TITLE1") }
             }
         }
@@ -103,6 +113,7 @@ private final class PracticeSession: ObservableObject {
     }
 
     func close() {
+        SessionLog.record("타이틀 닫기")
         music?.stop()
         music = nil
         sounds.values.forEach { $0.stop() }
@@ -158,6 +169,7 @@ private final class PracticeSession: ObservableObject {
     }
 
     func titlePage() {
+        SessionLog.record("타이틀로 복귀")
         page = .title
         inStage = false
         screen = nil
@@ -180,11 +192,13 @@ private final class PracticeSession: ObservableObject {
         }
         inStage = index == 0
         guard players != 2 || padCount > 0 else {
+            SessionLog.record("2인 연습 시작 불가 · 게임패드 없음")
             notice = "둘이서 연습하려면 게임패드를 한 대 이상 연결하세요."
             return
         }
         pending = []
         buttons = []
+        SessionLog.record(inStage ? "MAP000 시작" : "\(players)인 연습 시작")
         ep_practice_begin(&game, Int32(players))
         render()
         startMusic()
@@ -193,6 +207,7 @@ private final class PracticeSession: ObservableObject {
     }
     func pause() {
         guard page == .playing else { return }
+        SessionLog.record(inStage ? "MAP000 일시 정지 · 위치 \(state.hero.x),\(state.hero.y) · 체력 \(state.hero.hp) · 처치 \(state.defeated)" : "연습 일시 정지")
         page = .paused
         music?.pause()
         buttons = []
@@ -205,6 +220,7 @@ private final class PracticeSession: ObservableObject {
     }
     func resume() {
         guard game.players == 1 || padCount > 0 else { return }
+        if page == .paused { SessionLog.record("플레이 재개") }
         notice = ""
         page = .playing
         previous = allKeys
@@ -319,6 +335,7 @@ private final class PracticeSession: ObservableObject {
             if events & UInt32(EP_SOUND_SWAP) != 0 { sound("ITEMCHAN") }
             render()
             if (inStage && state.complete != 0) || (!inStage && game.score == Int32(EP_GOAL)) {
+                SessionLog.record(inStage ? "MAP000 완료 · 처치 \(state.defeated)" : "연습 완료")
                 page = .complete
                 music?.pause()
             }
@@ -387,7 +404,7 @@ struct PracticeView: View {
                         Text("POPPLE").font(.system(size: min(76,size.width*0.11,size.height*0.16),
                                                      weight: .black, design: .rounded)).italic()
                             .foregroundStyle(.white).shadow(color: .purple, radius: 0, y: 4)
-                        Text("MAP000  /  iOS 0.4").font(.subheadline.bold()).foregroundStyle(.mint)
+                        Text("MAP000  /  iOS \(SessionLog.version)").font(.subheadline.bold()).foregroundStyle(.mint)
                         choice(0, session.ready ? "첫 맵 · 1인 시험 플레이" : "첫 맵 준비 중…", "play.fill")
                             .disabled(!session.ready || session.stage == nil)
                         choice(1, "혼자 연습", "person.fill")

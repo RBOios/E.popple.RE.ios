@@ -24,9 +24,16 @@ private final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
             let player = try AVAudioPlayer(contentsOf: url)
             player.delegate = self
             engine = player
-            if player.play() { playing = url }
-            else { self.error = "재생을 시작하지 못했습니다."; stop() }
+            if player.play() {
+                playing = url
+                SessionLog.record("사운드 테스트 재생")
+            } else {
+                SessionLog.record("사운드 테스트 재생 실패")
+                self.error = "재생을 시작하지 못했습니다."
+                stop()
+            }
         } catch {
+            SessionLog.record("사운드 테스트 오류", error: error)
             self.error = error.localizedDescription
             stop()
         }
@@ -35,7 +42,11 @@ private final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
         if player === engine { stop() }
     }
     func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: Error?) {
-        if player === engine { self.error = "오디오 형식을 확인하세요."; stop() }
+        if player === engine {
+            SessionLog.record("오디오 디코딩 실패", error: error)
+            self.error = "오디오 형식을 확인하세요."
+            stop()
+        }
     }
 }
 
@@ -54,7 +65,12 @@ struct AudioView: View {
                 .filter { $0.pathExtension.lowercased() == "wav" }
                 .sorted { $0.lastPathComponent < $1.lastPathComponent }
             player.error = tracks.isEmpty ? "재생할 WAV 파일을 찾지 못했습니다." : ""
-        } catch { tracks = []; player.error = error.localizedDescription }
+            SessionLog.record("사운드 테스트 · \(folder) · \(tracks.count)개 파일")
+        } catch {
+            SessionLog.record("사운드 목록 불러오기 실패", error: error)
+            tracks = []
+            player.error = error.localizedDescription
+        }
     }
 
     var body: some View {
