@@ -17,7 +17,15 @@ struct Dashboard: View {
     @ObservedObject var store: Installation
     @State private var picking = false
     @State private var deleting = false
-    @State private var folderSelection = false
+    private enum Selection { case dataFolder, splitZIP, zip }
+    @State private var selection: Selection = .dataFolder
+    @State private var training = false
+    @State private var zipExpanded = false
+
+    private func choose(_ type: Selection) {
+        selection = type
+        picking = true
+    }
 
     var body: some View {
         NavigationStack {
@@ -27,19 +35,24 @@ struct Dashboard: View {
                         Image(systemName: "square.stack.3d.up.fill")
                         Text("EP   /   iOS").tracking(2)
                         Spacer()
-                        Text("PORT   0.2").font(.caption.monospacedDigit())
+                        Text("PORT   0.3").font(.caption.monospacedDigit())
                     }
                     .font(.subheadline.bold()).foregroundStyle(Color.mint)
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Electronic Popple").font(.system(.largeTitle, design: .rounded).bold())
-                        Text("원작 영상과 음악을 재생하고 조작을 확인할 수 있습니다. 스테이지 플레이는 아직 지원하지 않습니다.")
+                        Text("원작 영상과 음악을 재생하고 1~2인 조작을 연습할 수 있습니다. 원작 스테이지는 아직 지원하지 않습니다.")
                             .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                    if store.present && !store.busy && store.edition != .films {
+                        Button { training = true } label: {
+                            option("play.fill", "타이틀 화면", "1~2인 조작 연습 · 터치와 게임패드")
+                        }.background(Color.mint.opacity(0.14), in: RoundedRectangle(cornerRadius: 18))
                     }
                     importPanel
                     VStack(spacing: 0) {
                         if store.present && !store.busy {
                             NavigationLink {
-                                FilmView(base: store.directory)
+                                FilmView(play: store.play)
                             } label: {
                                 option("film.fill", "원작 영상", "로고 · 오프닝 · 엔딩")
                             }
@@ -52,7 +65,7 @@ struct Dashboard: View {
                         }
                         Divider().padding(.leading, 54)
                         NavigationLink {
-                            AudioView(base: store.directory, filmsOnly: store.edition == .films)
+                            AudioView(play: store.play, filmsOnly: store.edition == .films)
                         } label: {
                             option("waveform", "사운드 테스트", store.present ? (store.edition == .films ? "오프닝 · 엔딩" : "기본 음악 · 힙합 · 효과음") : "데이터를 가져오면 열립니다")
                         }
@@ -60,8 +73,8 @@ struct Dashboard: View {
                         .opacity(store.present && !store.busy ? 1 : 0.45)
                     }
                     .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 20))
-                    if store.present && !store.busy {
-                        Button("기기에서 데이터 삭제",role: .destructive) { deleting = true }
+                    if store.hasCopy && !store.busy {
+                        Button("앱 내부 복사본 삭제",role: .destructive) { deleting = true }
                             .font(.footnote).padding(.vertical, 8)
                     }
                 }
@@ -72,23 +85,28 @@ struct Dashboard: View {
             .background(LinearGradient(colors: [Color(red:0.06,green:0.15,blue:0.18),Color(red:0.045,green:0.06,blue:0.10)],
                                        startPoint: .topLeading, endPoint: .bottomTrailing).ignoresSafeArea())
             .navigationBarTitleDisplayMode(.inline)
-            .fileImporter(isPresented: $picking, allowedContentTypes: folderSelection ? [.folder] : [.zip]) { result in
+            .fullScreenCover(isPresented: $training) {
+                PracticeView(play: store.play)
+            }
+            .fileImporter(isPresented: $picking, allowedContentTypes: selection == .zip ? [.zip] : [.folder]) { result in
                 switch result {
-                case .success(let url): store.start(url)
+                case .success(let url):
+                    if selection == .dataFolder { store.connect(url) }
+                    else { store.start(url) }
                 case .failure(let error): store.showError(error)
                 }
             }
-            .confirmationDialog("앱에 복사한 데이터 \(store.edition.space)를 삭제할까요?", isPresented: $deleting, titleVisibility: .visible) {
+            .confirmationDialog("앱에 복사한 데이터 \(store.copyEdition.space)를 삭제할까요?", isPresented: $deleting, titleVisibility: .visible) {
                 Button("복사본 삭제", role: .destructive) { store.remove() }
                 Button("취소", role: .cancel) {}
-            } message: { Text("파일 앱에서 선택한 원본 ZIP은 그대로 남습니다.") }
+            } message: { Text("파일 앱의 데이터 폴더와 원본 ZIP은 그대로 남습니다.") }
         }
     }
 
     private var importPanel: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Label(store.present ? "데이터 보관 중" : "데이터 가져오기",
-                  systemImage: store.present ? "externaldrive.fill" : "archivebox.fill")
+            Label(store.linked ? "데이터 폴더 연결됨" : (store.hasCopy ? "앱 내부 복사본 사용 중" : "데이터 가져오기"),
+                  systemImage: store.linked ? "folder.fill" : (store.hasCopy ? "externaldrive.fill" : "archivebox.fill"))
                 .font(.headline)
             if !store.busy && !store.present {
                 Picker("데이터 종류", selection: $store.edition) {
@@ -99,12 +117,22 @@ struct Dashboard: View {
                 .pickerStyle(.segmented)
                 .onChange(of: store.edition) { _ in store.message = "" }
             }
-            Text(store.edition.name).font(.callout.monospaced()).minimumScaleFactor(0.75).lineLimit(1)
-            HStack {
-                Text("\(store.edition.count)개 파일")
-                Spacer()
-                Text(store.edition.space)
-            }.font(.subheadline).foregroundStyle(.secondary)
+            if store.linked {
+                Text(store.folderName).font(.callout.monospaced()).lineLimit(1).truncationMode(.middle)
+                Text("\(store.edition.label) · 원본 폴더에서 직접 읽기")
+                    .font(.footnote).foregroundStyle(.secondary)
+                if store.hasCopy {
+                    Text("기존 앱 내부 복사본도 보관 중입니다. 연결을 해제하면 복사본으로 돌아갑니다.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+            } else if store.hasCopy {
+                Text(store.edition.name).font(.callout.monospaced()).minimumScaleFactor(0.75).lineLimit(1)
+                HStack {
+                    Text("\(store.edition.count)개 파일")
+                    Spacer()
+                    Text(store.edition.space)
+                }.font(.subheadline).foregroundStyle(.secondary)
+            }
             if store.busy {
                 ProgressView(value: store.progress)
                 HStack {
@@ -116,25 +144,36 @@ struct Dashboard: View {
                 Button(store.cancelling ? "취소 중…" : "취소") { store.cancel() }.disabled(store.cancelling)
             } else {
                 if !store.present {
-                    Text(store.edition.instructions)
+                    Text(store.edition.instructions + " 앱에 복사하지 않고 폴더에서 읽습니다.")
                         .foregroundStyle(.secondary).font(.footnote)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                Button {
-                    if store.present { store.start(nil) }
-                    else {
-                        folderSelection = store.edition == .pc
-                        picking = true
-                    }
-                } label: {
-                    Label(store.present ? "다시 검증" : (store.edition == .pc ? "분할 ZIP 폴더 선택" : "ZIP 선택"), systemImage: store.present ? "checkmark.shield" : "folder")
+                Button { choose(.dataFolder) } label: {
+                    Label(store.linked ? "데이터 폴더 변경" : "데이터 폴더 선택", systemImage: "folder.fill")
                         .font(.headline).frame(maxWidth: .infinity).padding(.vertical, 6)
                 }.buttonStyle(.borderedProminent).foregroundStyle(Color.black)
-            }
-            if !store.present && !store.busy && store.edition == .pc {
-                Button("하나로 압축된 PC판 ZIP 선택") {
-                    folderSelection = false
-                    picking = true
-                }.font(.footnote)
+                if store.present {
+                    HStack(spacing: 20) {
+                        Button { store.start(nil) } label: {
+                            Label("다시 검증", systemImage: "checkmark.shield")
+                        }
+                        if store.linked {
+                            Spacer()
+                            Button("폴더 연결 해제") { store.disconnect() }
+                        }
+                    }.font(.subheadline)
+                } else {
+                    DisclosureGroup("ZIP에서 앱으로 복사", isExpanded: $zipExpanded) {
+                        VStack(alignment: .leading, spacing: 14) {
+                            Text("압축 파일 외에 " + (store.edition == .films ? "약 200MB" : "약 6GB") + "의 기기 여유 공간이 필요합니다.")
+                                .font(.footnote).foregroundStyle(.secondary)
+                            if store.edition == .pc {
+                                Button("분할 ZIP 폴더 선택 (.z01~.z08 + .zip)") { choose(.splitZIP) }
+                            }
+                            Button("단일 ZIP 선택") { choose(.zip) }
+                        }.padding(.top, 8).frame(maxWidth: .infinity, alignment: .leading)
+                    }.font(.subheadline)
+                }
             }
             if !store.message.isEmpty {
                 Text(store.message).font(.footnote).foregroundStyle(store.failed ? Color.orange : Color.mint)

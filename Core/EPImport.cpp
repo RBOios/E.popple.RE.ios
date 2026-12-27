@@ -277,6 +277,30 @@ struct Inflater {
     Inflater() { check(inflateInit2(&s,-MAX_WBITS)==Z_OK,"압축 해제를 시작할 수 없습니다."); }
     ~Inflater() { inflateEnd(&s); }
 };
+// Do not enumerate or copy unrelated files. Check all components, including
+// subdirectories, before processing a multi-gigabyte file from a provider.
+Entries externalFiles(const Entries &all, const fs::path &play, Meter &meter) {
+    Entries result;
+    meter.total=0;
+    check(fs::is_directory(fs::symlink_status(play)), "Play 폴더를 열 수 없습니다.");
+    for (const auto &pair:all) {
+        if (pair.first.compare(0,5,"Play/")!=0 || pair.first=="Play/Remaster/game-settings.ini") continue;
+        auto name=pair.first.substr(5);
+        auto current=play;
+        for (const auto &part:fs::path(name)) {
+            current/=part;
+            auto st=fs::symlink_status(current);
+            check(!fs::is_symlink(st), "폴더 연결에서 링크 파일은 지원하지 않습니다 • "+name);
+            check(fs::exists(st), "파일 누락 • "+name);
+        }
+        check(fs::is_regular_file(current) && fs::file_size(current)==pair.second.size,
+              "파일 크기가 다릅니다 • "+name);
+        result.emplace(name,pair.second);
+        meter.total+=pair.second.size;
+    }
+    check(!result.empty(), "Play 폴더의 데이터가 없습니다.");
+    return result;
+}
 void process(Entries &items, Meter &meter, Archive *zip, const fs::path &root) {
     Bytes in(chunk), out(chunk);
     for (const auto &item : items) {
@@ -350,8 +374,9 @@ void process(Entries &items, Meter &meter, Archive *zip, const fs::path &root) {
 }
 } // namespace
 
-extern "C" int ep_process(const char *manifest, const char *sourceZIP, const char *directory,
-                         EPProgress progress, void *context, char *error, int errorCapacity) {
+static int runImport(const char *manifest, const char *sourceZIP, const char *directory,
+                     EPProgress progress, void *context, char *error, int errorCapacity,
+                     bool external, bool sizesOnly) {
     bool created=false;
     int code=1;
     auto fail=[&](const char *why) {
@@ -361,8 +386,12 @@ extern "C" int ep_process(const char *manifest, const char *sourceZIP, const cha
         check(manifest && directory && *directory,"경로를 확인하세요.");
         Meter meter{progress,context};
         auto entries=manifestAt(manifest,meter);
-        meter.report(sourceZIP ? "ZIP 검사" : "설치 파일 검사",true);
-        if (sourceZIP) {
+        if (external) {
+            entries=externalFiles(entries,directory,meter);
+            if (sizesOnly) return 0;
+        }
+        meter.report(sourceZIP ? "ZIP 검사" : "데이터 검사",true);
+        if (sourceZIP && !external) {
             Archive zip(sourceZIP);
             zip.index(entries);
             check(fs::create_directory(directory),"임시 폴더를 만들 수 없습니다.");
@@ -392,4 +421,14 @@ extern "C" int ep_process(const char *manifest, const char *sourceZIP, const cha
         fs::remove_all(directory,ec);
     }
     return code;
+}
+
+extern "C" int ep_process(const char *manifest, const char *sourceZIP, const char *directory,
+                         EPProgress progress, void *context, char *error, int errorCapacity) {
+    return runImport(manifest,sourceZIP,directory,progress,context,error,errorCapacity,false,false);
+}
+
+extern "C" int ep_check_play(const char *manifest, const char *play, int sizesOnly,
+                            EPProgress progress, void *context, char *error, int errorCapacity) {
+    return runImport(manifest,nullptr,play,progress,context,error,errorCapacity,true,sizesOnly!=0);
 }

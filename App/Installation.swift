@@ -23,9 +23,9 @@ enum Edition: String, CaseIterable, Identifiable {
     var space: String { self == .films ? "101.9 MB" : "4.44 GB" }
     var instructions: String {
         switch self {
-        case .pc: return ".z01부터 .z08까지와 .zip을 기기의 한 폴더에 넣고 그 폴더를 선택하세요. 압축 파일 외에 약 6GB가 필요합니다."
-        case .films: return "영상 3개와 음악 2개가 든 ZIP을 선택하세요. 약 200MB의 여유 공간이 필요합니다."
-        case .legacy: return "APK에서 안내한 260개 파일 구성의 ZIP을 선택하세요. 약 6GB의 여유 공간이 필요합니다."
+        case .pc: return "압축을 푼 PoppleHD-V1.0 폴더 또는 그 안의 Play 폴더를 선택하세요."
+        case .films: return "영상 3개와 음악 2개가 든 Play 폴더 또는 그 상위 폴더를 선택하세요."
+        case .legacy: return "압축을 푼 EPv1.0.2612211015 폴더 또는 그 안의 Play 폴더를 선택하세요."
         }
     }
 }
@@ -132,8 +132,126 @@ private enum DataStore {
     }
 }
 
+// Retain the original picker URL for the lifetime of all child readers.
+// A link is never passed to the ZIP importer or to a file deletion routine.
+private final class FolderLink {
+    private struct Record: Codable {
+        let bookmark: Data
+        let edition: String
+    }
+    private static let key = "EPPort.selectedFolder.v1"
+    static var saved: Bool { UserDefaults.standard.data(forKey: key) != nil }
+    static func forget() { UserDefaults.standard.removeObject(forKey: key) }
+
+    let selected: URL
+    let edition: Edition
+    private let scoped: Bool
+    private(set) var play: URL
+    private(set) var persistent = true
+
+    private init(_ selected: URL, edition: Edition) {
+        self.selected = selected
+        self.edition = edition
+        play = selected
+        scoped = selected.startAccessingSecurityScopedResource()
+    }
+    deinit { if scoped { selected.stopAccessingSecurityScopedResource() } }
+
+    private func save() {
+        do {
+            let bookmark = try selected.bookmarkData(options: .minimalBookmark,
+                                                      includingResourceValuesForKeys: nil, relativeTo: nil)
+            let bytes = try PropertyListEncoder().encode(Record(bookmark: bookmark, edition: edition.rawValue))
+            UserDefaults.standard.set(bytes, forKey: Self.key)
+            persistent = true
+        } catch {
+            Self.forget()
+            persistent = false
+        }
+    }
+
+    static func restore(work: Work) throws -> FolderLink {
+        guard let bytes = UserDefaults.standard.data(forKey: key) else { throw CocoaError(.fileNoSuchFile) }
+        let record = try PropertyListDecoder().decode(Record.self, from: bytes)
+        guard let edition = Edition(rawValue: record.edition) else { throw CocoaError(.fileReadCorruptFile) }
+        var stale = false
+        let url = try URL(resolvingBookmarkData: record.bookmark, options: [], relativeTo: nil,
+                          bookmarkDataIsStale: &stale)
+        let link = FolderLink(url, edition: edition)
+        try link.check(work: work, sizesOnly: true)
+        if stale { link.save() }
+        return link
+    }
+
+    static func connect(_ url: URL, edition: Edition, work: Work) throws -> FolderLink {
+        let link = FolderLink(url, edition: edition)
+        try link.check(work: work, sizesOnly: false)
+        link.save()
+        return link
+    }
+
+    // Only inspect known relative paths under the picker's permission.
+    private func locate(_ root: URL) throws -> String {
+        let wrapper: String
+        switch edition {
+        case .pc: wrapper = "PoppleHD-V1.0"
+        case .legacy: wrapper = "EPv1.0.2612211015"
+        case .films: wrapper = "EP-Films"
+        }
+        let fm = FileManager.default
+        var matches = [String]()
+        for path in ["", "Play", wrapper + "/Play"] {
+            var folder = root
+            var valid = true
+            for part in path.split(separator: "/") {
+                folder.appendPathComponent(String(part), isDirectory: true)
+                guard let attrs = try? folder.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]),
+                      attrs.isDirectory == true, attrs.isSymbolicLink != true else {
+                    valid = false
+                    break
+                }
+            }
+            if valid && fm.fileExists(atPath: folder.appendingPathComponent("Byte.pop").path) {
+                matches.append(path)
+            }
+        }
+        guard matches.count == 1, let relative = matches.first else {
+            throw Problem(reason: "Byte.pop과 Scene.pop이 들어 있는 Play 폴더를 직접 선택하세요. 파일을 먼저 기기에 내려받아 주세요.")
+        }
+        return relative
+    }
+
+    private func check(work: Work, sizesOnly: Bool) throws {
+        guard let manifest = Bundle.main.path(forResource: edition.rawValue, ofType: "tsv") else {
+            throw Problem(reason: "앱에 설치 목록이 없습니다.")
+        }
+        var coordinationError: NSError?
+        var result: Result<String, Error>?
+        NSFileCoordinator().coordinate(readingItemAt: selected, options: .withoutChanges, error: &coordinationError) { root in
+            result = Result {
+                let relative = try self.locate(root)
+                let folder = relative.isEmpty ? root : root.appendingPathComponent(relative, isDirectory: true)
+                var message = [CChar](repeating: 0, count: 2048)
+                let code = ep_check_play(manifest, folder.path, sizesOnly ? 1 : 0, callback,
+                                         Unmanaged.passUnretained(work).toOpaque(), &message, 2048)
+                if code == 2 || work.cancelled { throw CancellationError() }
+                guard code == 0 else {
+                    throw Problem(reason: String(cString: message) + "\n판본과 기기 다운로드 상태를 확인하세요.")
+                }
+                return relative
+            }
+        }
+        if let error = coordinationError { throw error }
+        guard let result = result else { throw Problem(reason: "폴더에 접근할 수 없습니다.") }
+        let relative = try result.get()
+        if work.cancelled { throw CancellationError() }
+        play = relative.isEmpty ? selected : selected.appendingPathComponent(relative, isDirectory: true)
+    }
+}
+
 final class Installation: ObservableObject {
-    @Published var present = FileManager.default.fileExists(atPath: DataStore.installed.path)
+    @Published private var link: FolderLink?
+    @Published private(set) var hasCopy = FileManager.default.fileExists(atPath: DataStore.installed.path)
     @Published var edition = DataStore.edition
     @Published var busy = false
     @Published var progress = 0.0
@@ -143,10 +261,15 @@ final class Installation: ObservableObject {
     @Published var cancelling = false
     private var active: Work?
     private let queue = DispatchQueue(label: "ep.files", qos: .userInitiated)
-    var directory: URL { DataStore.installed }
+    var linked: Bool { link != nil }
+    var folderName: String { link?.selected.lastPathComponent ?? "" }
+    var present: Bool { linked || hasCopy }
+    var copyEdition: Edition { DataStore.edition }
+    var play: URL { link?.play ?? DataStore.installed.appendingPathComponent("Play", isDirectory: true) }
 
     init() {
         queue.async { try? DataStore.prepare() }
+        if FolderLink.saved { perform(.restore) }
     }
 
     func showError(_ error: Error) {
@@ -160,12 +283,32 @@ final class Installation: ObservableObject {
     }
 
     func start(_ zip: URL?) {
-        guard !busy, present == (zip == nil) else { return }
+        if let zip = zip {
+            guard !present else { return }
+            perform(.archive(zip))
+        } else if let link = link {
+            perform(.folder(link.selected))
+        } else if hasCopy { perform(.verify) }
+    }
+
+    func connect(_ folder: URL) { perform(.folder(folder)) }
+
+    private enum Job {
+        case archive(URL), verify, folder(URL), restore
+    }
+
+    private func perform(_ job: Job) {
+        guard !busy else { return }
         busy = true
         failed = false
         message = ""
         progress = 0
-        item = zip == nil ? "파일 검사 준비 중" : "ZIP 열기"
+        switch job {
+        case .archive: item = "ZIP 열기"
+        case .verify: item = "파일 검사 준비 중"
+        case .folder: item = "데이터 폴더 확인 중"
+        case .restore: item = "폴더 다시 연결 중"
+        }
         UIApplication.shared.isIdleTimerDisabled = true
         let work = Work { [weak self] file, fraction in
             DispatchQueue.main.async {
@@ -176,32 +319,67 @@ final class Installation: ObservableObject {
         active = work
         let target = edition
         queue.async {
-            let result = Result { try DataStore.perform(zip: zip, edition: target, work: work) }
+            let result = Result<FolderLink?, Error> {
+                switch job {
+                case .archive(let zip): try DataStore.perform(zip: zip, edition: target, work: work)
+                case .verify: try DataStore.perform(zip: nil, edition: target, work: work)
+                case .folder(let url): return try FolderLink.connect(url, edition: target, work: work)
+                case .restore: return try FolderLink.restore(work: work)
+                }
+                return nil
+            }
             DispatchQueue.main.async {
                 self.active = nil
                 self.cancelling = false
                 self.busy = false
-                self.present = FileManager.default.fileExists(atPath: self.directory.path)
+                self.hasCopy = FileManager.default.fileExists(atPath: DataStore.installed.path)
                 UIApplication.shared.isIdleTimerDisabled = false
                 switch result {
-                case .success:
-                    self.message = "\(target.count)개 파일의 크기와 SHA-256이 모두 일치합니다."
+                case .success(let folder):
+                    if let folder = folder {
+                        self.link = folder
+                        self.edition = folder.edition
+                        if case .restore = job {
+                            self.message = "저장한 데이터 폴더에 다시 연결했습니다."
+                        } else {
+                            self.message = "Play 데이터의 크기와 SHA-256을 확인했습니다. 원본 폴더에서 바로 읽습니다."
+                        }
+                        if !folder.persistent { self.message += "\n다음 실행 시 폴더를 다시 선택해 주세요." }
+                    } else {
+                        self.message = "\(target.count)개 파일의 크기와 SHA-256이 모두 일치합니다."
+                    }
                 case .failure(let error) where error is CancellationError:
                     self.message = "작업을 취소했습니다."
                 case .failure(let error):
-                    self.showError(error)
+                    if case .restore = job {
+                        self.failed = true
+                        self.message = "저장한 폴더를 열지 못했습니다. 데이터 폴더를 다시 선택하세요."
+                        if self.hasCopy { self.message += "\n현재 앱 내부 복사본을 사용합니다." }
+                    } else {
+                        self.showError(error)
+                    }
                 }
             }
         }
     }
 
+    func disconnect() {
+        guard !busy, linked else { return }
+        FolderLink.forget()
+        link = nil
+        if hasCopy { edition = DataStore.edition }
+        failed = false
+        message = hasCopy ? "폴더 연결을 해제하고 앱 내부 복사본으로 돌아왔습니다." : "연결만 해제했습니다. 원본 폴더는 그대로 남아 있습니다."
+    }
+
     func remove() {
-        guard !busy, present else { return }
+        guard !busy, hasCopy else { return }
         do {
-            try FileManager.default.removeItem(at: directory)
-            present = false
+            // Always use the fixed private path. Never delete the active Play URL.
+            try FileManager.default.removeItem(at: DataStore.installed)
+            hasCopy = false
             failed = false
-            message = "기기 안의 복사본을 지웠습니다."
+            message = "앱 내부 복사본만 지웠습니다."
         } catch { showError(error) }
     }
 }

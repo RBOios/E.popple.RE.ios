@@ -81,3 +81,43 @@ with tempfile.TemporaryDirectory() as tmp:
     p=subprocess.run(["./cli","files.tsv","input.zip","out"],capture_output=True)
     assert p.returncode==1 and Path("out/previous").read_bytes()==b"keep"
     print("Cancellation, missing/duplicate/unsafe paths, corruption and prior data preservation OK",flush=True)
+
+    play=Path("직접 선택한 폴더/Play")
+    expected={k[5:]:v for k,v in data.items() if k.startswith("Play/")}
+    for name,content in expected.items():
+        (play/name).parent.mkdir(parents=True,exist_ok=True)
+        (play/name).write_bytes(content)
+    data["Play/Remaster/game-settings.ini"]=b"original"
+    listing()
+    (play/"Remaster/game-settings.ini").write_bytes(b"user changes")
+    (play/"keep.save").write_bytes(b"user save")
+    def snapshot():
+        return {p.relative_to(play):(p.read_bytes(),p.stat().st_mtime_ns) for p in play.rglob("*") if p.is_file()}
+    def direct(code=0,reason="",sizes=False,cancel=False):
+        before=snapshot()
+        p=subprocess.run(["./cli","files.tsv","--sizes" if sizes else "--play",str(play)],
+                         env=dict(os.environ,**({"EP_CANCEL":"1"} if cancel else {})),capture_output=True)
+        assert p.returncode==code and reason in p.stderr.decode(),(p.returncode,p.stderr)
+        if code==0:
+            total=0 if sizes else sum(map(len,expected.values()))
+            assert p.stdout.decode().strip()=="OK "+str(total)
+        assert snapshot()==before and Path("out/previous").read_bytes()==b"keep"
+    direct()
+    direct(sizes=True)
+    direct(2,"취소",cancel=True)
+    large=play/"Remaster/packs/images.pak"
+    large.write_bytes(b"!"*large.stat().st_size)
+    direct(1,"SHA-256")
+    large.write_bytes(b"short")
+    direct(1,"크기",sizes=True)
+    large.unlink()
+    direct(1,"누락")
+    saved=Path("outside").resolve()
+    saved.write_bytes(expected["Remaster/packs/images.pak"])
+    large.symlink_to(saved)
+    direct(1,"링크")
+    large.unlink()
+    large.parent.rename("unlinked")
+    large.parent.symlink_to(Path("unlinked").resolve(),target_is_directory=True)
+    direct(1,"링크",sizes=True)
+    print("Read-only Play folder, settings, saves, cancellation, symlinks, sizes and hashes OK")

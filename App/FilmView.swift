@@ -65,7 +65,7 @@ private final class FilmPlayer: ObservableObject {
         offset = 0
         finished = false
         error = ""
-        let play = folder.appendingPathComponent("Play")
+        let play = folder
         guard let file = ep_film_open(play.appendingPathComponent(next.rawValue).path) else {
             error = "영상을 열지 못했습니다. 설치 파일을 다시 검증하세요."
             return
@@ -153,7 +153,7 @@ private final class FilmPlayer: ObservableObject {
 }
 
 struct FilmView: View {
-    let base: URL
+    let play: URL
     @StateObject private var player = FilmPlayer()
     @Environment(\.scenePhase) private var phase
     @Environment(\.verticalSizeClass) private var heightClass
@@ -184,7 +184,7 @@ struct FilmView: View {
         .background(Color.black.ignoresSafeArea())
         .navigationTitle("원작 영상")
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear { player.load(.logo, from: base) }
+        .onAppear { player.load(.logo, from: play) }
         .onReceive(frames) { _ in player.step() }
         .onChange(of: phase) { if $0 != .active { player.pause() } }
         .onChange(of: player.playing) { UIApplication.shared.isIdleTimerDisabled = $0 }
@@ -202,7 +202,7 @@ struct FilmView: View {
         VStack(spacing: 14) {
             HStack {
                 ForEach(Clip.allCases) { clip in
-                    Button(clip.title) { player.load(clip, from: base) }
+                    Button(clip.title) { player.load(clip, from: play) }
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(player.clip == clip ? Color.mint : Color.gray)
                         .frame(maxWidth: .infinity, minHeight: 36)
@@ -210,7 +210,7 @@ struct FilmView: View {
             }
             ProgressView(value: Double(player.index), total: Double(max(1, player.count)))
             HStack(spacing: 20) {
-                Button { player.load(player.clip, from: base) } label: {
+                Button { player.load(player.clip, from: play) } label: {
                     Image(systemName: "arrow.counterclockwise").frame(width: 44, height: 44)
                 }.accessibilityLabel("처음부터")
                 Button { toggle() } label: {

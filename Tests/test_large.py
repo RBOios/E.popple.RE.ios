@@ -25,3 +25,7 @@ with tempfile.TemporaryDirectory(dir=root) as tmp:
     for path in ["synthetic.zip","-"]:
         subprocess.run(["./strict","synthetic.tsv",path,"install"],check=True)
     assert Path("install/Play/Remaster/packs/images.pak").stat().st_size == 3246460010
+    Path("install/Play/Remaster/game-settings.ini").write_text("changed")
+    for flag in ["--sizes","--play"]:
+        subprocess.run(["./strict","synthetic.tsv",flag,"install/Play"],check=True)
+    assert Path("install/Play/Remaster/game-settings.ini").read_text()=="changed"

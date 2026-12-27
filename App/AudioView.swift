@@ -40,7 +40,7 @@ private final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
 }
 
 struct AudioView: View {
-    let base: URL
+    let play: URL
     let filmsOnly: Bool
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var player = Player()
@@ -48,7 +48,7 @@ struct AudioView: View {
     @State private var tracks = [URL]()
 
     private func load() {
-        let url = base.appendingPathComponent("Play/Remaster/assets/audio").appendingPathComponent(folder)
+        let url = play.appendingPathComponent("Remaster/assets/audio").appendingPathComponent(folder)
         do {
             tracks = try FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: nil)
                 .filter { $0.pathExtension.lowercased() == "wav" }
