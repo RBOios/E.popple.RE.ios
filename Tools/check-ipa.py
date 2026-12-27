@@ -16,7 +16,8 @@ with zipfile.ZipFile(sys.argv[1]) as ipa:
     assert (magic,cpu,kind) == (0xfeedfacf,0x0100000c,2), "Expected arm64 device Mach-O"
     assert (ipa.getinfo(prefix+"EPPort").external_attr >> 16) & 0o111
     assert not any("/_CodeSignature/" in x or x.endswith(".mobileprovision") for x in ipa.namelist())
-    assert ipa.read(prefix+"epfiles.tsv") == (Path(__file__).resolve().parents[1]/"Resources/epfiles.tsv").read_bytes()
+    for name in ["epfiles.tsv", "pcfiles.tsv", "films.tsv"]:
+        assert ipa.read(prefix+name) == (Path(__file__).resolve().parents[1]/"Resources"/name).read_bytes()
     assert ipa.getinfo(prefix+"Assets.car").file_size > 0
     plistlib.loads(ipa.read(prefix+"PrivacyInfo.xcprivacy"))
     print("Unsigned device package checked",info["CFBundleShortVersionString"],info["CFBundleVersion"])

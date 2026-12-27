@@ -28,6 +28,25 @@ enum PadKey: String, CaseIterable, Hashable {
         }
     }
 
+    var action: String {
+        switch self {
+        case .up: return "위"
+        case .left: return "왼쪽"
+        case .down: return "아래"
+        case .right: return "오른쪽"
+        case .a: return "점프"
+        case .b: return "교체"
+        case .x: return "공격"
+        case .y: return "아이템"
+        case .l1: return "스피드"
+        case .r1: return "파워"
+        case .r2: return "로켓"
+        case .l3: return "전체 화면"
+        case .start: return "설정"
+        case .select: return "Esc"
+        case .r3: return "화면 설정"
+        }
+    }
     static func pressed(on pad: GCExtendedGamepad) -> Set<PadKey> {
         var result = Set<PadKey>()
         let x = pad.dpad.xAxis.value == 0 ? pad.leftThumbstick.xAxis.value : pad.dpad.xAxis.value
@@ -57,11 +76,12 @@ struct PadView: View {
     @State private var touch = Set<PadKey>()
     @State private var gamepad = Set<PadKey>()
     @State private var heldSince: TimeInterval?
+    @State private var showAPK = false
     @State private var device = "터치"
     private let ticks = Timer.publish(every: 1.0/60, on: .main, in: .common).autoconnect()
     private var keys: Set<PadKey> { touch.union(gamepad) }
     private var readout: String {
-        let labels = PadKey.allCases.filter { keys.contains($0) }.map { $0.key }
+        let labels = PadKey.allCases.filter { keys.contains($0) }.map { showAPK ? $0.key : $0.action }
         return labels.isEmpty ? "입력 대기" : labels.joined(separator: " + ")
     }
 
@@ -73,6 +93,10 @@ struct PadView: View {
                     Spacer()
                     Text(fast ? "960 × 720" : "1280 × 960").monospacedDigit()
                 }.font(.footnote).foregroundStyle(Color.mint)
+                Picker("버튼 표시", selection: $showAPK) {
+                    Text("PC판 동작").tag(false)
+                    Text("APK 전달 키").tag(true)
+                }.pickerStyle(.segmented)
                 Text(readout).font(.title2.bold().monospaced()).lineLimit(2).minimumScaleFactor(0.6)
                     .frame(maxWidth: .infinity, minHeight: 74)
                     .background(.mint.opacity(0.10), in: RoundedRectangle(cornerRadius: 16))
@@ -81,7 +105,7 @@ struct PadView: View {
                     ForEach(PadKey.allCases, id: \.self) { key in
                         VStack(spacing: 6) {
                             Text(key.rawValue).font(.headline)
-                            Text(key.key).font(.caption.monospaced())
+                            Text(showAPK ? key.key : key.action).font(.caption.monospaced()).lineLimit(1).minimumScaleFactor(0.65)
                         }
                         .frame(maxWidth: .infinity, minHeight: 64)
                         .background(keys.contains(key) ? Color.mint : Color.white.opacity(0.10),
@@ -94,7 +118,7 @@ struct PadView: View {
                         .accessibilityElement(children: .combine)
                     }
                 }
-                Text("버튼을 누르면 대응하는 키가 표시됩니다. R3를 1.2초 이상 눌렀다 떼면 4:3 해상도 설정이 바뀝니다. 이 설정은 기기에 저장됩니다.")
+                Text("A는 점프, X는 공격·줍기, Y는 아이템, B는 1인 플레이에서 캐릭터 교체입니다. L3·Select·R3는 APK 기준입니다. R3를 1.2초 이상 눌렀다 떼면 4:3 해상도 설정이 바뀝니다. 이 설정은 기기에 저장됩니다.")
                     .font(.footnote).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }.frame(maxWidth: 580).padding().frame(maxWidth: .infinity)

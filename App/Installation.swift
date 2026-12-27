@@ -2,6 +2,34 @@ import Foundation
 import SwiftUI
 import UIKit
 
+enum Edition: String, CaseIterable, Identifiable {
+    case pc = "pcfiles", films = "films", legacy = "epfiles"
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .pc: return "PC판"
+        case .films: return "영상만"
+        case .legacy: return "APK 기준판"
+        }
+    }
+    var name: String {
+        switch self {
+        case .pc: return "PoppleHD-V1.0"
+        case .films: return "EP-Films.zip"
+        case .legacy: return "EPv1.0.2612211015.zip"
+        }
+    }
+    var count: Int { self == .pc ? 259 : (self == .films ? 5 : 260) }
+    var space: String { self == .films ? "101.9 MB" : "4.44 GB" }
+    var instructions: String {
+        switch self {
+        case .pc: return ".z01부터 .z08까지와 .zip을 기기의 한 폴더에 넣고 그 폴더를 선택하세요. 압축 파일 외에 약 6GB가 필요합니다."
+        case .films: return "영상 3개와 음악 2개가 든 ZIP을 선택하세요. 약 200MB의 여유 공간이 필요합니다."
+        case .legacy: return "APK에서 안내한 260개 파일 구성의 ZIP을 선택하세요. 약 6GB의 여유 공간이 필요합니다."
+        }
+    }
+}
+
 private final class Work {
     private let lock = NSLock()
     private var stop = false
@@ -42,8 +70,17 @@ private enum DataStore {
         if fm.fileExists(atPath: staging.path) { try fm.removeItem(at: staging) }
     }
 
-    static func perform(zip: URL?, work: Work) throws {
-        guard let manifest = Bundle.main.path(forResource: "epfiles", ofType: "tsv") else {
+    static var edition: Edition {
+        let marker = installed.appendingPathComponent(".edition")
+        if let name = try? String(contentsOf: marker, encoding: .utf8), let value = Edition(rawValue: name) {
+            return value
+        }
+        if FileManager.default.fileExists(atPath: installed.path) { return .legacy }
+        return .pc
+    }
+
+    static func perform(zip: URL?, edition: Edition, work: Work) throws {
+        guard let manifest = Bundle.main.path(forResource: edition.rawValue, ofType: "tsv") else {
             throw Problem(reason: "앱에 설치 목록이 없습니다.")
         }
         let fm = FileManager.default
@@ -69,12 +106,25 @@ private enum DataStore {
             var fileError: NSError?
             var result: Result<Void, Error>?
             NSFileCoordinator().coordinate(readingItemAt: zip, options: .withoutChanges, error: &fileError) { url in
-                result = Result { try run(url) }
+                result = Result {
+                    let isFolder = try url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true
+                    if isFolder {
+                        let files = try fm.contentsOfDirectory(at: url, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)
+                        let matches = files.filter { $0.lastPathComponent.lowercased() == "popplehd-v1.0.zip" }
+                        guard matches.count == 1, let source = matches.first else {
+                            throw Problem(reason: "PoppleHD-V1.0.zip과 .z01~.z08이 바로 보이는 폴더를 선택하세요.")
+                        }
+                        try run(source)
+                    } else {
+                        try run(url)
+                    }
+                }
             }
             if let fileError = fileError { throw fileError }
             guard let result = result else { throw Problem(reason: "ZIP 파일을 열 수 없습니다.") }
             try result.get()
             if work.cancelled { throw CancellationError() }
+            try edition.rawValue.write(to: staging.appendingPathComponent(".edition"), atomically: true, encoding: .utf8)
             try fm.moveItem(at: staging, to: installed)
         } else {
             try run(nil)
@@ -84,6 +134,7 @@ private enum DataStore {
 
 final class Installation: ObservableObject {
     @Published var present = FileManager.default.fileExists(atPath: DataStore.installed.path)
+    @Published var edition = DataStore.edition
     @Published var busy = false
     @Published var progress = 0.0
     @Published var item = ""
@@ -123,8 +174,9 @@ final class Installation: ObservableObject {
             }
         }
         active = work
+        let target = edition
         queue.async {
-            let result = Result { try DataStore.perform(zip: zip, work: work) }
+            let result = Result { try DataStore.perform(zip: zip, edition: target, work: work) }
             DispatchQueue.main.async {
                 self.active = nil
                 self.cancelling = false
@@ -133,7 +185,7 @@ final class Installation: ObservableObject {
                 UIApplication.shared.isIdleTimerDisabled = false
                 switch result {
                 case .success:
-                    self.message = "260개 파일의 크기와 SHA-256이 모두 일치합니다."
+                    self.message = "\(target.count)개 파일의 크기와 SHA-256이 모두 일치합니다."
                 case .failure(let error) where error is CancellationError:
                     self.message = "작업을 취소했습니다."
                 case .failure(let error):

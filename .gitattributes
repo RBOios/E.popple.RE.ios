@@ -1,0 +1,7 @@
+Resources/epfiles.tsv -text
+*.png binary
+*.sh text eol=lf
+*.yml text eol=lf
+*.py text eol=lf
+Resources/pcfiles.tsv -text
+Resources/films.tsv -text

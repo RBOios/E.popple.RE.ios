@@ -38,7 +38,7 @@
     };
     E9F0A000DD001127A0000018 = {
       isa = PBXFileReference;
-      lastKnownFileType = sourcecode.cpp.cpp; path = "Core/EPImport.cpp"; sourceTree = "<group>";
+      lastKnownFileType = sourcecode.swift; path = "App/FilmView.swift"; sourceTree = "<group>";
     };
     E9F0A000DD001127A000002C = {
       isa = PBXBuildFile;
@@ -46,7 +46,7 @@
     };
     E9F0A000DD001127A0000019 = {
       isa = PBXFileReference;
-      lastKnownFileType = text; path = "Resources/epfiles.tsv"; sourceTree = "<group>";
+      lastKnownFileType = sourcecode.cpp.cpp; path = "Core/EPImport.cpp"; sourceTree = "<group>";
     };
     E9F0A000DD001127A000002D = {
       isa = PBXBuildFile;
@@ -54,7 +54,7 @@
     };
     E9F0A000DD001127A000001A = {
       isa = PBXFileReference;
-      lastKnownFileType = folder.assetcatalog; path = "Resources/Assets.xcassets"; sourceTree = "<group>";
+      lastKnownFileType = sourcecode.cpp.cpp; path = "Core/EPFilm.cpp"; sourceTree = "<group>";
     };
     E9F0A000DD001127A000002E = {
       isa = PBXBuildFile;
@@ -62,7 +62,7 @@
     };
     E9F0A000DD001127A000001B = {
       isa = PBXFileReference;
-      lastKnownFileType = text.xml; path = "Resources/PrivacyInfo.xcprivacy"; sourceTree = "<group>";
+      lastKnownFileType = text; path = "Resources/epfiles.tsv"; sourceTree = "<group>";
     };
     E9F0A000DD001127A000002F = {
       isa = PBXBuildFile;
@@ -70,9 +70,45 @@
     };
     E9F0A000DD001127A000001C = {
       isa = PBXFileReference;
-      lastKnownFileType = sourcecode.c.h; path = "Core/EPImport.h"; sourceTree = "<group>";
+      lastKnownFileType = text; path = "Resources/pcfiles.tsv"; sourceTree = "<group>";
+    };
+    E9F0A000DD001127A0000030 = {
+      isa = PBXBuildFile;
+      fileRef = E9F0A000DD001127A000001C;
     };
     E9F0A000DD001127A000001D = {
+      isa = PBXFileReference;
+      lastKnownFileType = text; path = "Resources/films.tsv"; sourceTree = "<group>";
+    };
+    E9F0A000DD001127A0000031 = {
+      isa = PBXBuildFile;
+      fileRef = E9F0A000DD001127A000001D;
+    };
+    E9F0A000DD001127A000001E = {
+      isa = PBXFileReference;
+      lastKnownFileType = folder.assetcatalog; path = "Resources/Assets.xcassets"; sourceTree = "<group>";
+    };
+    E9F0A000DD001127A0000032 = {
+      isa = PBXBuildFile;
+      fileRef = E9F0A000DD001127A000001E;
+    };
+    E9F0A000DD001127A000001F = {
+      isa = PBXFileReference;
+      lastKnownFileType = text.xml; path = "Resources/PrivacyInfo.xcprivacy"; sourceTree = "<group>";
+    };
+    E9F0A000DD001127A0000033 = {
+      isa = PBXBuildFile;
+      fileRef = E9F0A000DD001127A000001F;
+    };
+    E9F0A000DD001127A0000020 = {
+      isa = PBXFileReference;
+      lastKnownFileType = sourcecode.c.h; path = "Core/EPImport.h"; sourceTree = "<group>";
+    };
+    E9F0A000DD001127A0000021 = {
+      isa = PBXFileReference;
+      lastKnownFileType = sourcecode.c.h; path = "Core/EPFilm.h"; sourceTree = "<group>";
+    };
+    E9F0A000DD001127A0000022 = {
       isa = PBXFileReference;
       lastKnownFileType = text.plist.xml; path = "App/Info.plist"; sourceTree = "<group>";
     };
@@ -97,7 +133,7 @@
     };
     E9F0A000DD001127A0000003 = {
       isa = PBXGroup;
-      children = ( E9F0A000DD001127A0000014, E9F0A000DD001127A0000015, E9F0A000DD001127A0000016, E9F0A000DD001127A0000017, E9F0A000DD001127A0000018, E9F0A000DD001127A0000019, E9F0A000DD001127A000001A, E9F0A000DD001127A000001B, E9F0A000DD001127A000001C, E9F0A000DD001127A000001D, E9F0A000DD001127A0000004, ); sourceTree = "<group>";
+      children = ( E9F0A000DD001127A0000014, E9F0A000DD001127A0000015, E9F0A000DD001127A0000016, E9F0A000DD001127A0000017, E9F0A000DD001127A0000018, E9F0A000DD001127A0000019, E9F0A000DD001127A000001A, E9F0A000DD001127A000001B, E9F0A000DD001127A000001C, E9F0A000DD001127A000001D, E9F0A000DD001127A000001E, E9F0A000DD001127A000001F, E9F0A000DD001127A0000020, E9F0A000DD001127A0000021, E9F0A000DD001127A0000022, E9F0A000DD001127A0000004, ); sourceTree = "<group>";
     };
     E9F0A000DD001127A0000004 = {
       isa = PBXGroup;
@@ -109,7 +145,7 @@
     };
     E9F0A000DD001127A0000006 = {
       isa = PBXSourcesBuildPhase;
-      buildActionMask = 2147483647; files = ( E9F0A000DD001127A0000028, E9F0A000DD001127A0000029, E9F0A000DD001127A000002A, E9F0A000DD001127A000002B, E9F0A000DD001127A000002C, ); runOnlyForDeploymentPostprocessing = 0;
+      buildActionMask = 2147483647; files = ( E9F0A000DD001127A0000028, E9F0A000DD001127A0000029, E9F0A000DD001127A000002A, E9F0A000DD001127A000002B, E9F0A000DD001127A000002C, E9F0A000DD001127A000002D, E9F0A000DD001127A000002E, ); runOnlyForDeploymentPostprocessing = 0;
     };
     E9F0A000DD001127A0000007 = {
       isa = PBXFrameworksBuildPhase;
@@ -117,7 +153,7 @@
     };
     E9F0A000DD001127A0000008 = {
       isa = PBXResourcesBuildPhase;
-      buildActionMask = 2147483647; files = ( E9F0A000DD001127A000002D, E9F0A000DD001127A000002E, E9F0A000DD001127A000002F, ); runOnlyForDeploymentPostprocessing = 0;
+      buildActionMask = 2147483647; files = ( E9F0A000DD001127A000002F, E9F0A000DD001127A0000030, E9F0A000DD001127A0000031, E9F0A000DD001127A0000032, E9F0A000DD001127A0000033, ); runOnlyForDeploymentPostprocessing = 0;
     };
     E9F0A000DD001127A000000A = {
       isa = XCConfigurationList;
@@ -155,7 +191,7 @@
         GENERATE_INFOPLIST_FILE = NO;
         INFOPLIST_FILE = App/Info.plist;
         LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks",);
-        MARKETING_VERSION = 0.1.0;
+        MARKETING_VERSION = 0.2.0;
         OTHER_LDFLAGS = ("$(inherited)", "-lz", "-lc++",);
         PRODUCT_BUNDLE_IDENTIFIER = local.ephd01.ios;
         PRODUCT_NAME = "$(TARGET_NAME)";
@@ -192,7 +228,7 @@
         GENERATE_INFOPLIST_FILE = NO;
         INFOPLIST_FILE = App/Info.plist;
         LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks",);
-        MARKETING_VERSION = 0.1.0;
+        MARKETING_VERSION = 0.2.0;
         OTHER_LDFLAGS = ("$(inherited)", "-lz", "-lc++",);
         PRODUCT_BUNDLE_IDENTIFIER = local.ephd01.ios;
         PRODUCT_NAME = "$(TARGET_NAME)";

@@ -1,4 +1,5 @@
 #pragma once
+#include "EPFilm.h"
 #include <stdint.h>
 #ifdef __cplusplus
 extern "C" {

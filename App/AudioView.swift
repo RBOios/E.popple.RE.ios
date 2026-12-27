@@ -41,6 +41,7 @@ private final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
 
 struct AudioView: View {
     let base: URL
+    let filmsOnly: Bool
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var player = Player()
     @State private var folder = "music"
@@ -58,11 +59,13 @@ struct AudioView: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            Picker("종류", selection: $folder) {
-                Text("기본").tag("music")
-                Text("힙합").tag("music-hiphop")
-                Text("효과음").tag("sfx")
-            }.pickerStyle(.segmented).padding(.horizontal)
+            if !filmsOnly {
+                Picker("종류", selection: $folder) {
+                    Text("기본").tag("music")
+                    Text("힙합").tag("music-hiphop")
+                    Text("효과음").tag("sfx")
+                }.pickerStyle(.segmented).padding(.horizontal)
+            }
             if !player.error.isEmpty { Text(player.error).font(.footnote).foregroundColor(.orange) }
             List(tracks, id: \.self) { url in
                 Button { player.toggle(url) } label: {

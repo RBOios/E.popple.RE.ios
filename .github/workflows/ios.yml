@@ -24,7 +24,9 @@ jobs:
           plutil -lint App/Info.plist Resources/PrivacyInfo.xcprivacy EPPort.xcodeproj/project.pbxproj
           xcodebuild -list -project EPPort.xcodeproj
       - name: Test importer with generated fixtures
-        run: python3 Tests/test_core.py
+        run: |
+          python3 Tests/test_core.py
+          python3 Tests/test_media.py
       - name: Build for iPhone and iPad
         run: bash Tools/build-ipa.sh
       - name: Upload unsigned IPA

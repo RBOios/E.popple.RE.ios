@@ -95,7 +95,9 @@ Entries manifestAt(const char *path, Meter &meter) {
     }
     check(f.eof() && !items.empty() && meter.total > 0 && items.size()<=1024, invalid);
 #ifndef EP_TEST_FIXTURES
-    check(items.size()==260 && meter.total==4440402993ULL, invalid);
+    check((items.size()==260 && meter.total==4440402993ULL) ||
+          (items.size()==259 && meter.total==4437520696ULL) ||
+          (items.size()==5 && meter.total==101893086ULL), invalid);
 #endif
     return items;
 }
@@ -106,20 +108,72 @@ U64 le(const Bytes &b, size_t off, size_t n) {
     return result;
 }
 struct Archive {
+    // A ZIP disk offset is relative to one part. Read across parts directly,
+    // keeping a single stream open, with no 4 GB intermediate file.
     std::ifstream file;
-    U64 size, start = 0;
-    explicit Archive(const char *path) : file(path,std::ios::binary | std::ios::ate) {
-        check(file.good() && file.tellg()>=22, "ZIP을 열 수 없습니다. 파일을 기기에 먼저 다운로드하세요.");
-        size = (U64)file.tellg();
+    std::vector<fs::path> paths;
+    std::vector<U64> base;
+    U64 size=0, start=0, position=0;
+    size_t current=std::numeric_limits<size_t>::max();
+    explicit Archive(const char *path) {
+        fs::path last(path);
+        check(fs::is_regular_file(last), "ZIP을 열 수 없습니다. 파일을 먼저 기기에 내려받으세요.");
+        size=fs::file_size(last);
+        check(size>=22 && size<=(16ULL<<30));
+        paths.push_back(last);
+        base.push_back(0);
+    }
+    void openParts(size_t total) {
+        check(total>=1 && total<=99, "분할 파일 수가 올바르지 않습니다.");
+        if (total==1) return;
+        fs::path last=paths.front();
+        file.close();
+        current=std::numeric_limits<size_t>::max();
+        size=0; paths.clear(); base.clear();
+        for (size_t i=1;i<=total;++i) {
+            fs::path path=last;
+            if (i<total) {
+                string num=(i<10 ? "0" : "")+std::to_string(i);
+                path.replace_extension(".z"+num);
+                if (!fs::is_regular_file(path)) path.replace_extension(".Z"+num);
+                check(fs::is_regular_file(path), "분할 파일 .z"+num+"을 찾지 못했습니다. 9개 파일이 든 폴더를 선택하세요.");
+            }
+            U64 length=fs::file_size(path);
+            check(length>0 && length<=(16ULL<<30)-size);
+            paths.push_back(path); base.push_back(size); size+=length;
+        }
+    }
+    U64 absolute(U64 disk,U64 offset) const {
+        check(disk<base.size());
+        auto limit=disk+1<base.size()?base[disk+1]:size;
+        check(offset<limit-base[disk]);
+        return base[disk]+offset;
     }
     void seek(U64 at) {
         check(at<=size);
-        file.seekg(static_cast<std::streamoff>(at));
+        position=at;
+        size_t i=size_t(std::upper_bound(base.begin(),base.end(),at)-base.begin()-1);
+        if (i!=current) {
+            if (file.is_open()) file.close();
+            file.clear();
+            file.open(paths[i],std::ios::binary);
+            check(file.good(),"분할 파일을 열 수 없습니다. 파일 앱에서 기기에 내려받으세요.");
+            current=i;
+        }
+        file.seekg(static_cast<std::streamoff>(at-base[i]));
         check(file.good());
     }
     void read(void *out, size_t n) {
-        if (n) file.read(static_cast<char*>(out),std::streamsize(n));
-        check(file.good(),"ZIP을 끝까지 읽지 못했습니다.");
+        check(n<=size-position);
+        char *dest=static_cast<char*>(out);
+        while (n) {
+            auto limit=current+1<base.size()?base[current+1]:size;
+            if (position==limit) { seek(position); continue; }
+            size_t count=(size_t)std::min<U64>(n,limit-position);
+            file.read(dest,std::streamsize(count));
+            check(file.good(),"ZIP을 끝까지 읽지 못했습니다.");
+            dest+=count; position+=count; n-=count;
+        }
     }
     Bytes take(U64 off, size_t n) {
         check(n <= 262144 && off<=size && n<=size-off);
@@ -132,28 +186,34 @@ struct Archive {
         auto tail = take(size-std::min<U64>(size,65557),std::min<U64>(size,65557));
         size_t end = tail.size()-22;
         while (le(tail,end,4)!=0x06054b50 || end+22+le(tail,end+20,2)!=tail.size()) {
-            check(end>0,"ZIP의 끝을 찾지 못했습니다. 분할 ZIP은 지원하지 않습니다.");
+            check(end>0,"ZIP의 끝을 찾지 못했습니다. 마지막 .zip 파일을 확인하세요.");
             --end;
         }
+        U64 finalDisk=le(tail,end+4,2), cdDisk=le(tail,end+6,2);
+        check(finalDisk<99 && cdDisk==finalDisk && le(tail,end+8,2)==le(tail,end+10,2),
+              "마지막 ZIP에 파일 목록이 모두 있어야 합니다.");
+        openParts(size_t(finalDisk+1));
         U64 footer = size-tail.size()+end;
-        check(le(tail,end+4,4)==0 && le(tail,end+8,2)==le(tail,end+10,2));
         U64 count=le(tail,end+10,2), length=le(tail,end+12,4);
         start=le(tail,end+16,4);
-        if (count==65535 || length==0xffffffff || start==0xffffffff) {
+        bool has64=end>=20 && le(tail,end-20,4)==0x07064b50;
+        if (has64 || count==65535 || length==0xffffffff || start==0xffffffff) {
             check(footer>=20);
             auto loc=take(footer-20,20);
-            check(le(loc,0,4)==0x07064b50 && le(loc,4,4)==0 && le(loc,16,4)==1);
-            footer=le(loc,8,8);
+            check(le(loc,0,4)==0x07064b50 && le(loc,4,4)==finalDisk && le(loc,16,4)==finalDisk+1);
+            footer=absolute(finalDisk,le(loc,8,8));
             auto head=take(footer,56);
             check(le(head,0,4)==0x06064b50 && le(head,4,8)>=44 &&
-                  le(head,16,8)==0 && le(head,24,8)==le(head,32,8));
+                  le(head,16,4)==finalDisk && le(head,20,4)==cdDisk &&
+                  le(head,24,8)==le(head,32,8));
             count=le(head,32,8); length=le(head,40,8); start=le(head,48,8);
         }
+        start=absolute(cdDisk,start);
         check(count<=1024 && start<=footer && length<=footer-start && length<=(32ULL<<20));
         U64 pos=start;
         for (U64 i=0;i<count;++i) {
             auto h=take(pos,46);
-            check(le(h,0,4)==0x02014b50 && le(h,34,2)==0);
+            check(le(h,0,4)==0x02014b50 && le(h,34,2)<base.size());
             size_t nameSize=le(h,28,2), extraSize=le(h,30,2);
             check(nameSize>0 && nameSize<=4096);
             auto bytes=take(pos+46,nameSize+extraSize);
@@ -164,6 +224,8 @@ struct Archive {
             check(safe(name),"허용되지 않는 경로가 있습니다.");
             const string prefix="EPv1.0.2612211015/";
             if (name.compare(0,prefix.size(),prefix)==0) name.erase(0,prefix.size());
+            const string pcPrefix="PoppleHD-V1.0/";
+            if (name.compare(0,pcPrefix.size(),pcPrefix)==0) name.erase(0,pcPrefix.size());
             if (name=="\xc0\xd0\xbe\xee\xc1\xd6\xbc\xbc\xbf\xe4.txt" ||
                 name=="읽어주세요.txt") name="읽어주세요.txt";
             auto it=items.find(name);
@@ -187,6 +249,7 @@ struct Archive {
                     check(p+8<=stop); *v=le(bytes,p,8); p+=8;
                 }
             }
+            e.offset=absolute(le(h,34,2),e.offset);
             check(raw==e.size,"파일 크기가 다릅니다 • "+name);
             check(e.packed<=e.size+67108864 && (e.method!=0 || e.packed==raw));
         }
@@ -306,8 +369,10 @@ extern "C" int ep_process(const char *manifest, const char *sourceZIP, const cha
             created=true;
             std::error_code ec;
             auto space=fs::space(directory,ec);
-            check(!ec && space.available>=meter.total+1500000000ULL,
-                  "기기에 약 6GB의 여유 공간을 확보하세요. ZIP 저장 공간은 별도입니다.");
+            const bool small=meter.total<=102000000ULL;
+            check(!ec && space.available>=meter.total+(small?98000000ULL:1500000000ULL),
+                  small ? "기기에 약 200MB의 여유 공간을 확보하세요." :
+                          "기기에 약 6GB의 여유 공간을 확보하세요. ZIP 저장 공간은 별도입니다.");
             process(entries,meter,&zip,directory);
         } else {
             process(entries,meter,nullptr,directory);
