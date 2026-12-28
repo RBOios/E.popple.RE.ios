@@ -31,7 +31,7 @@ struct Dashboard: View {
     @ObservedObject var store: Installation
     @State private var picking = false
     @State private var deleting = false
-    private enum Selection { case dataFolder, splitZIP, zip }
+    private enum Selection { case dataFolder, splitZIP, zip, graphics }
     @State private var selection: Selection = .dataFolder
     @State private var training = false
     @State private var zipExpanded = false
@@ -54,14 +54,16 @@ struct Dashboard: View {
                     .font(.subheadline.bold()).foregroundStyle(Color.mint)
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Electronic Popple").font(.system(.largeTitle, design: .rounded).bold())
-                        Text("첫 맵의 원본 배치로 1인 시험 플레이를 할 수 있습니다. 배경과 전투는 개발 중입니다.")
+                        Text("첫 맵을 1인으로 플레이할 수 있습니다. HD 폴더를 연결하면 PC판 배경과 캐릭터가 적용됩니다.")
                             .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                     if store.present && !store.busy && store.edition != .films {
                         Button { training = true } label: {
-                            option("play.fill", "타이틀 화면", "MAP000 시험 플레이 · 1~2인 조작 연습")
+                            option("play.fill", "타이틀 화면", store.graphics == nil
+                                   ? "MAP000 기본 화면 · 1~2인 조작 연습" : "MAP000 HD · 1~2인 조작 연습")
                         }.background(Color.mint.opacity(0.14), in: RoundedRectangle(cornerRadius: 18))
                     }
+                    if store.present && !store.busy && store.edition != .films { graphicsPanel }
                     importPanel
                     VStack(spacing: 0) {
                         if store.present && !store.busy {
@@ -102,12 +104,13 @@ struct Dashboard: View {
                                        startPoint: .topLeading, endPoint: .bottomTrailing).ignoresSafeArea())
             .navigationBarTitleDisplayMode(.inline)
             .fullScreenCover(isPresented: $training) {
-                PracticeView(play: store.play)
+                PracticeView(play: store.play, graphics: store.graphics)
             }
             .fileImporter(isPresented: $picking, allowedContentTypes: selection == .zip ? [.zip] : [.folder]) { result in
                 switch result {
                 case .success(let url):
-                    if selection == .dataFolder { store.connect(url) }
+                    if selection == .graphics { store.connectGraphics(url) }
+                    else if selection == .dataFolder { store.connect(url) }
                     else { store.start(url) }
                 case .failure(let error): store.showError(error)
                 }
@@ -117,6 +120,27 @@ struct Dashboard: View {
                 Button("취소", role: .cancel) {}
             } message: { Text("파일 앱의 데이터 폴더와 원본 ZIP은 그대로 남습니다.") }
         }
+    }
+
+    private var graphicsPanel: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label("첫 맵 HD 그래픽", systemImage: "photo.on.rectangle.angled").font(.headline)
+            if let folder = store.graphics {
+                Text(folder.url.lastPathComponent).font(.callout.monospaced()).lineLimit(1)
+                HStack(spacing: 20) {
+                    Button("HD 폴더 변경") { choose(.graphics) }
+                    Button("HD 연결 해제") { store.unlinkGraphics() }
+                }.font(.subheadline.bold()).foregroundStyle(Color.mint)
+            } else {
+                Text("선택 사항입니다. 압축을 푼 폴더에서 assets와 images가 함께 보이는 곳을 선택하세요.")
+                    .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Button { choose(.graphics) } label: {
+                    Label("HD 폴더 선택", systemImage: "folder.fill").font(.subheadline.bold())
+                }.foregroundStyle(Color.mint)
+            }
+        }
+        .padding(18).frame(maxWidth: .infinity, alignment: .leading)
+        .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 20))
     }
 
     @ViewBuilder private var logPanel: some View {

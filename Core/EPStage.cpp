@@ -1,5 +1,6 @@
 #include "EPStage.h"
 #include "EPMap.hpp"
+#include "EPHD.hpp"
 #include "EPPixels.hpp"
 #include "EPFilm.h"
 #include <cstdio>
@@ -61,6 +62,65 @@ struct Game {
     Layout layout;
     Floor floor;
     Bytes sky;
+    std::unique_ptr<hd::Pack> pack;
+    struct MotionState {
+        int air=-1,ground=300,jumpScale=1,chain=0,attack=0,window=0;
+        Point launch;
+    } motion;
+    bool level(int x,int y,int rise=16) const {
+        const int z=floor.heightAt(x,y,layout);
+        return z>=250 && z<800 && std::abs(z-motion.ground)<=rise;
+    }
+    bool foeStep(const Unit &e,int x,int y) const {
+        if(!pack) return true;
+        int z=floor.heightAt(x,y,layout),prev=floor.heightAt(e.x,e.y,layout);
+        return z>=250 && z<800 && std::abs(z-prev)<=16;
+    }
+    int heroFrame() const {
+        const auto &h=view.hero;
+        const auto &m=pack->moves[h.heavy];
+        if(h.punch) {
+            const auto &a=m.attacks[motion.attack];
+            return a.first+int(a.flags.size())-h.punch;
+        }
+        if(motion.air>=0)return m.jump[motion.air];
+        if(h.walk)return (h.heavy?30:62)+h.walk-1;
+        return view.tick%(h.heavy?29:61);
+    }
+    int heroY() const {return view.hero.y+floor.base-motion.ground;}
+    void moveHD(int dx,int dy,int limit) {
+        auto &h=view.hero;
+        auto &m=motion;
+        const int beforeX=h.x,beforeY=h.y;
+        if(m.air>=0) {
+            // Hold the launch plane over empty cells. Scale the same curve
+            // for the two raised platforms until we have the PC jump rules.
+            int nextX=std::clamp(h.x+dx*(m.launch.x>=2450 && m.launch.x<2664?5:4),
+                                 layout.view.x+18,limit);
+            int nextY=std::clamp(h.y+dy*2,904,1183);
+            if(floor.heightAt(nextX,h.y,layout)<800)h.x=nextX;
+            if(floor.heightAt(h.x,nextY,layout)<800)h.y=nextY;
+            int z=floor.heightAt(h.x,h.y,layout);
+            if(m.air>=17 && z>=250 && z<800 && z<=m.ground+48*m.jumpScale &&
+               z>=m.ground+h.z) {
+                m.ground=z; h.z=0; m.air=-1;
+            } else if(m.air==31) {
+                if(z<250 || z>m.ground+48*m.jumpScale) {
+                    h.x=m.launch.x; h.y=m.launch.y;
+                } else m.ground=z;
+                h.z=0; m.air=-1;
+            }
+            h.walk=0;
+            return;
+        }
+        int speed=h.punch?1:((h.heavy || dy)?2:3);
+        int nx=std::clamp(h.x+dx*speed,layout.view.x+18,limit);
+        int ny=h.y+dy*(1+view.tick%2);
+        if(level(nx,h.y))h.x=nx;
+        if(level(h.x,ny))h.y=ny;
+        h.walk=(h.x!=beforeX || h.y!=beforeY)?h.walk%30+1:0;
+        m.ground=floor.heightAt(h.x,h.y,layout);
+    }
     Camera camera{};
     EPStageState view{};
     std::vector<Unit> units;
@@ -97,6 +157,7 @@ struct Game {
     }
     void reset() {
         camera={layout.view.x,layout.view.y,layout.back.x,layout.back.y};
+        motion=MotionState{};
         held=0; vz=0; swing=0; damageTimer=0; view={};
         view.hero={layout.min.x,layout.min.y,0,1,0,0,0,8,0};
         view.gateX=layout.gate.x;view.gateY=layout.gate.y;
@@ -141,22 +202,40 @@ struct Game {
         if(h.hurt) --h.hurt;
         if(damageTimer) --damageTimer;
         if(h.punch) --h.punch;
+        if(motion.window) --motion.window;
+        if(!motion.window) motion.chain=0;
         if((edge&EP_SWAP) && !damageTimer) {
-            h.heavy^=1; h.punch=0;
+            h.heavy^=1; h.punch=0; motion.chain=0;
             ev|=EP_SOUND_SWAP;
         }
-        if((edge&EP_JUMP) && !h.z && !damageTimer) {
-            vz=10; ev|=EP_SOUND_JUMP;
-        }
-        if(h.z || vz) {h.z=std::max(0,h.z+vz);vz=h.z?vz-1:0;}
         int dx=!!(input&EP_RIGHT)-!!(input&EP_LEFT);
         int dy=!!(input&EP_DOWN)-!!(input&EP_UP);
         if(damageTimer) dx=dy=0;
+        if((edge&EP_JUMP) && !h.z && motion.air<0 && !damageTimer) {
+            if(pack) {
+                motion.air=0; motion.launch={h.x,h.y}; h.punch=0;
+                motion.jumpScale=dy<0 && h.x>=2600 ? 2:1;
+            } else vz=10;
+            ev|=EP_SOUND_JUMP;
+        } else if(motion.air>=0)++motion.air;
+        if(pack && motion.air>=0)h.z+=motion.jumpScale*pack->moves[h.heavy].rise[motion.air];
+        if(!pack && (h.z || vz)) {h.z=std::max(0,h.z+vz);vz=h.z?vz-1:0;}
         if(dx && h.punch<7)h.face=dx;
         if(!h.punch && !damageTimer && (input&EP_HIT)){
-            h.punch=h.heavy?23:16;
+            if(pack) {
+                auto &moves=pack->moves[h.heavy].attacks;
+                motion.attack=motion.air>=0?0:1+motion.chain%(int(moves.size())-1);
+                motion.chain=motion.attack;
+                h.punch=int(moves[motion.attack].flags.size());
+                motion.window=h.punch+12;
+            } else h.punch=h.heavy?23:16;
             swing=(swing+1)%100000;
             ev|=EP_SOUND_SWING;
+        }
+        bool active=h.punch>=9 && h.punch<=13;
+        if(pack && h.punch) {
+            const auto &flags=pack->moves[h.heavy].attacks[motion.attack].flags;
+            active=flags[flags.size()-h.punch]==3;
         }
         // Keep the closest unengaged group in view until its encounter ends.
         int limit=layout.width-20;
@@ -178,15 +257,18 @@ struct Game {
                 if(dx && h.face!=dx)dx=0;
             }
         }
-        int nextX=std::min(h.x+dx*speed,limit);
-        int slope=view.hasFloor ? 0 : center(nextX)-center(h.x);
-        if(pass(nextX,h.y+slope,h)) {
-            h.x=nextX;
-            h.y+=slope;
+        if(pack) moveHD(dx,dy,limit);
+        else {
+            int nextX=std::min(h.x+dx*speed,limit);
+            int slope=view.hasFloor ? 0 : center(nextX)-center(h.x);
+            if(pass(nextX,h.y+slope,h)) {
+                h.x=nextX;
+                h.y+=slope;
+            }
+            int nextY=h.y+dy*(1+(time%2));
+            if(pass(h.x,nextY,h))h.y=nextY;
+            h.walk=(dx || dy)?(h.walk+1)%24:0;
         }
-        int nextY=h.y+dy*(1+(time%2));
-        if(pass(h.x,nextY,h))h.y=nextY;
-        h.walk=(dx || dy)?(h.walk+1)%24:0;
         view.phase=0;
         bool engaged=false;
         for(auto &e:units) {
@@ -196,12 +278,12 @@ struct Game {
             if(!e.hp)continue;
             if(e.type==Kind::Belt && !h.z && h.y>=e.y && h.y<=e.y+43 && h.x>=e.x-40 && h.x<=e.x) {
                 int x=h.x+(e.x<1900?1:-1);
-                if(x<=limit && pass(x,h.y,h)) h.x=x;
+                if(x<=limit && motion.air<0 && pass(x,h.y,h)) h.x=x;
             }
             if(!foe(e.type) && e.type!=Kind::Capacitor) continue;
             int diff=e.x-h.x,depth=e.y-h.y;
             int range=diff*h.face;
-            if(h.punch>=9 && h.punch<=13 && e.hitBy!=swing && range>=-9 &&
+            if(active && e.hitBy!=swing && range>=-9 &&
                range<=(h.heavy?57:49) && std::abs(depth)<21 && h.z<24 && !damageTimer) {
                 e.hitBy=swing;
                 e.flash=10; e.stun=17; e.warning=0; e.cooldown=24;
@@ -213,23 +295,24 @@ struct Game {
                     else h.hp=std::min(8,h.hp+2);
                     continue;
                 }
-                if(foe(e.type))e.x=std::clamp(e.x+h.face*7,layout.view.x+18,layout.width-20);
+                if(foe(e.type) && foeStep(e,e.x+h.face*7,e.y))e.x=std::clamp(e.x+h.face*7,layout.view.x+18,layout.width-20);
             }
             if(!foe(e.type) || std::abs(diff)>178) continue;
+            if(pack && (std::abs(depth)>78 || std::abs(motion.ground-floor.heightAt(e.x,e.y,layout))>54))continue;
             engaged=true;
             if(e.stun)continue;
             int reach=e.type==Kind::Disc?30:39;
             if(!e.warning) {
                 e.face=sign(-diff);
                 if(!e.face)e.face=-1;
-                if(std::abs(depth)>4 && time%2==0) e.y-=sign(depth);
+                if(std::abs(depth)>4 && time%2==0 && foeStep(e,e.x,e.y-sign(depth))) e.y-=sign(depth);
                 bool crowded=false;
                 for (const auto &other:units) {
                     if (&other==&e || !other.hp || !foe(other.type)) continue;
                     int space=(e.x-other.x)*sign(diff);
                     if(space>0 && space<33 && std::abs(e.y-other.y)<24)crowded=true;
                 }
-                if(!crowded && std::abs(diff)>reach-6 && (time%3 || e.type==Kind::Disc))e.x-=sign(diff);
+                if(!crowded && std::abs(diff)>reach-6 && foeStep(e,e.x-sign(diff),e.y) && (time%3 || e.type==Kind::Disc))e.x-=sign(diff);
                 if(!e.cooldown && std::abs(diff)<=reach && std::abs(depth)<15)
                     e.warning=e.type==Kind::Stander?22:28;
             } else if(!--e.warning) {
@@ -239,22 +322,143 @@ struct Game {
                     damageTimer=8; h.hurt=64;
                     ev|=EP_STAGE_DAMAGE;
                     int x=h.x+e.face*8;
-                    if(x<=limit && pass(x,h.y,h)) h.x=x;
+                    if(x<=limit && motion.air<0 && pass(x,h.y,h)) h.x=x;
                 }
             }
         }
         if(engaged)view.phase=1;
+        if(pack && motion.air<0 && h.x<2664 && !level(h.x+18,h.y))view.phase=3;
+        if(pack && h.x>=2664 && h.y>=1088)view.phase=4;
         if(!h.hp)view.complete=-1;
         if(view.defeated==view.enemies && h.hp) {
             view.phase=2;
             int gx=h.x-layout.gate.x,gy=h.y-layout.gate.y;
-            if(gx>2 && gx<50 && gy>7 && gy<16 && h.z==0) {
+            if(gx>2 && gx<50 && gy>7 && gy<16 && h.z==0 && motion.air<0) {
                 view.complete=1;ev|=EP_SOUND_PICK;
             }
         }
-        camera.follow(h.x,project(h.x,h.y),layout.width,layout.height);
+        camera.follow(h.x,pack?heroY():project(h.x,h.y),layout.width,layout.height);
+        if(pack && h.x>=2600) {
+            int target=std::clamp(heroY()-128,0,layout.height-SH);
+            camera.y+=std::clamp(target-camera.y,-4,4);
+        }
         sync();
         return ev;
+    }
+};
+
+// The HD map and actors share one camera and one depth-ordered compositor.
+// The output is opaque. Only the small camera window is blended each frame.
+struct HDView:PixelCanvas {
+    const Game &g;
+    const hd::Pack &pack;
+    int cx,cy,t;
+    HDView(const Game &game,uint8_t *out):PixelCanvas{EP_HD_W,EP_HD_H,out},
+        g(game),pack(*g.pack),cx(g.camera.x),cy(g.camera.y),t(g.view.tick) {}
+    void blit(const hd::Image &im,int x,int y,bool flip=false,bool light=false) {
+        const int endX=std::min(x+im.w,W),endY=std::min(y+im.h,H);
+        for(int j=std::max(0,y);j<endY;++j) {
+            auto row=im.pixels.data()+4*(j-y)*im.w;
+            for(int i=std::max(0,x);i<endX;++i) {
+                auto src=row+4*(flip?im.w-1-(i-x):i-x);
+                int a=src[3];
+                if(!a)continue;
+                auto dst=pixels+4*(j*W+i);
+                if(a==255 && !light)std::memcpy(dst,src,4);
+                else for(int k=0;k<3;++k) {
+                    int c=light?(src[k]+2*a)/3:src[k];
+                    dst[k]=uint8_t(c+((255-a)*dst[k]+127)/255);
+                }
+            }
+        }
+    }
+    void actor(int bank,int frame,int x,int y,int face,bool light) {
+        const auto &b=pack.cast[bank];
+        for(auto &p:b.frames.at(frame)) {
+            auto &im=b.images.at(p.id);
+            int left=x+face*2*p.x-(face<0?im.w:0);
+            blit(im,left,y+2*p.y,face<0,light);
+        }
+    }
+    void shadow(int x,int y) {
+        for(int j=-6;j<=6;++j)for(int i=-29;i<=29;++i) {
+            if(unsigned(x+i)>=unsigned(W) || unsigned(y+j)>=unsigned(H))continue;
+            int d=i*i+22*j*j;
+            if(d>840)continue;
+            auto p=pixels+4*((y+j)*W+x+i);
+            for(int k=0;k<3;++k)p[k]=uint8_t(p[k]*(126+d/8)/256);
+        }
+    }
+    void draw() {
+        std::memset(pixels,255,W*H*4);
+        blit(pack.sky,-2*g.camera.backX,-2*g.camera.backY);
+        blit(pack.map,-2*cx,-2*cy);
+        const auto &h=g.view.hero;
+        int hx=2*(h.x-cx),hy=2*(g.heroY()-cy),lift=hy-2*h.z;
+        // Six enemies plus the player. Sort using floor depth, not jump height.
+        std::array<const Unit*,7> order{};
+        int count=1;
+        Point goal{g.layout.gate.x+26,g.layout.gate.y+11};
+        bool found=false;
+        for(auto &e:g.units) {
+            if(foe(e.type) && e.hp && !found) {goal={e.x,e.y};found=true;}
+            if(e.x<cx-80 || e.x>cx+SW+80)continue;
+            int x=2*(e.x-cx),y=2*(g.project(e.x,e.y)-cy);
+            if(foe(e.type) && e.hp && count<int(order.size())) {
+                shadow(x,y+6);
+                order[count++]=&e;
+            }
+            if(e.flash) {
+                int r=std::min(20,e.flash*2);
+                for(int i=0;i<8;++i) {
+                    int d=6+2*(e.hp?10-e.flash:21-e.flash);
+                    glint(x+int(d*std::cos(i*.785)),y-35+int(d*std::sin(i*.785)),r/3,i%2?gold:white);
+                }
+            }
+        }
+        if(g.level(h.x,h.y,96))shadow(hx,2*(g.project(h.x,h.y)-cy)+8);
+        if(!found) {
+            int x=2*(goal.x-cx),y=2*(g.project(goal.x,goal.y)-cy);
+            oval(x,y,40,7,ink);oval(x,y,37,5,cyan);oval(x,y,29,3,ink);
+        }
+        std::stable_sort(order.begin(),order.begin()+count,[&](auto a,auto b){
+            return (a?a->y:h.y)<(b?b->y:h.y);
+        });
+        for(int i=0;i<count;++i) {
+            if(!order[i]) {
+                actor(h.heavy,g.heroFrame(),hx,lift,h.face,h.hurt && (t/3)%2);
+                continue;
+            }
+            auto &e=*order[i];
+            int x=2*(e.x-cx),y=2*(g.project(e.x,e.y)-cy);
+            const bool disc=e.type==Kind::Disc;
+            int frame=disc?(std::abs(h.x-e.x)<178?t%38:550+t%31):t%39;
+            if(e.warning)frame=disc?250+(28-e.warning):186+(28-e.warning);
+            if(e.stun)frame=disc?504+std::min(14,17-e.stun):398+17-e.stun;
+            actor(disc?2:e.type==Kind::Trans?3:4,frame,x,y,e.face,e.flash>6);
+            if(e.hp<e.started || e.warning) {
+                box(x-19,y-103,38,6,ink);
+                box(x-17,y-101,34*e.hp/e.started,2,peach);
+            }
+            if(e.warning) {
+                disk(x,y-118,12,ink);
+                box(x-2,y-126,5,10,gold);box(x-2,y-114,5,4,gold);
+            }
+        }
+        int dx=goal.x-h.x,dy=goal.y-h.y;
+        if((std::abs(dx)>68 || std::abs(dy)>20 || !found) && !g.view.complete) {
+            if(h.x<2580 && dx>160)dy=1130-h.y;
+            if(h.x>=2664 && h.y>=1088){dx=0;dy=-100;}
+            double a=std::atan2(dy,dx);
+            int mx=std::clamp(hx+int(99*std::cos(a)),22,W-22);
+            int my=std::clamp(lift-38+int(79*std::sin(a)),48,H-18);
+            disk(mx,my,15,ink);
+            for(int j=-8;j<=8;++j) {
+                int d=4-std::abs(j);
+                box(mx+int(d*std::cos(a)-j*std::sin(a))-2,
+                    my+int(d*std::sin(a)+j*std::cos(a))-2,5,5,gold);
+            }
+        }
     }
 };
 
@@ -512,6 +716,25 @@ void *ep_stage_open(const char *play,char *error,int capacity) {
     catch(...) {fail("첫 맵을 읽을 수 없습니다. 데이터 폴더를 확인하세요.");}
     return nullptr;
 }
+int ep_stage_attach_hd(void *handle,const char *root,EPStagePNG decode,char *error,int capacity) {
+    using namespace ep;
+    auto fail=[&](const char *s){if(error && capacity>0)std::snprintf(error,size_t(capacity),"%s",s);};
+    try {
+        require(handle && root && *root && decode,hd::missing);
+        Game &g=*static_cast<Game*>(handle);
+        auto pack=std::make_unique<hd::Pack>();
+        Floor floor;
+        pack->load({fs::path(root),decode},floor);
+        require(floor.heightAt(g.layout.min.x,g.layout.min.y,g.layout)==300,hd::formatError);
+        g.floor=std::move(floor);
+        g.pack=std::move(pack);
+        g.layout.width=3200;g.layout.height=1200;
+        g.reset();
+        return 1;
+    } catch(const std::runtime_error &e) {fail(e.what());}
+    catch(...) {fail("HD 팩 읽기에 실패했습니다. 폴더 권한을 확인하세요.");}
+    return 0;
+}
 void ep_stage_reset(void *handle) {if(handle)static_cast<ep::Game*>(handle)->reset();}
 void ep_stage_close(void *handle) {delete static_cast<ep::Game*>(handle);}
 unsigned ep_stage_tick(void *handle,unsigned keys) {
@@ -522,6 +745,10 @@ EPStageState ep_stage_state(const void *handle) {
 }
 int ep_stage_draw(const void *handle,uint8_t *bytes,int length,int transparent) {
     if(!handle || !bytes || length<EP_STAGE_W*EP_STAGE_H*4)return 0;
-    ep::Board(*static_cast<const ep::Game*>(handle),bytes).draw(transparent!=0);
+    const auto &game=*static_cast<const ep::Game*>(handle);
+    if(game.pack) {
+        if(length<EP_HD_W*EP_HD_H*4)return 0;
+        try {ep::HDView(game,bytes).draw();} catch(...) {return 0;}
+    } else ep::Board(game,bytes).draw(transparent!=0);
     return 1;
 }

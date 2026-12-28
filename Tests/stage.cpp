@@ -64,7 +64,60 @@ static void checkTerrain() {
     for(int i=0;i<1200;++i)cam.follow(3200,0,3200,1200);
     assert(cam.x==2878 && cam.y==0 && cam.backY==98);
 }
+static void checkHD() {
+    // Synthetic frame with one left-offset sprite, followed by a bad part index.
+    Bytes data(43);
+    std::memcpy(data.data(),"Frames of Sprite V1.2 ",22);
+    data[22]=data[26]=data[30]=1;
+    data[37]=29; data[39]=254; data[40]=255;
+    auto parts=hd::Bank::parse(data,0);
+    assert(parts.size()==1 && parts[0].id==29 && parts[0].x==-2);
+    data[31]=1;
+    try {hd::Bank::parse(data,0);assert(false);} catch(const std::runtime_error &) {}
+    try {hd::numbers("1,2,3",2,1,3);assert(false);} catch(const std::runtime_error &) {}
+    assert(hd::numbers("0,-3,3\r",3,-9,9)[1]==-3);
+    Layout l;
+    l.min={1180,1132};l.view={1112,1000};l.gate={3014,928};
+    Game g(l);
+    g.pack=std::make_unique<hd::Pack>();
+    g.floor.base=300;g.floor.cols=400;g.floor.rows=150;
+    auto &buf=g.floor.data;
+    buf.resize(12+7*400*150);
+    for(int i=0;i<400;++i) {
+        size_t offset=12+7*(400*141+i);
+        bool pit=i>=151 && i<=157;
+        buf[offset]=pit?1:44;buf[offset+1]=pit?0x80:0x81;
+    }
+    for(auto &m:g.pack->moves) {
+        m.jump.assign(32,0);m.rise.assign(32,0);
+        m.rise[2]=6;m.rise[31]=-6;
+        m.attacks={{0,{1,3}},{0,{3,1}}};
+    }
+    for(auto &b:g.pack->cast)b.frames[0]={{0,0,0}};
+    for(auto &b:g.pack->cast)b.images[0]={2,1,{255,0,0,255,0,255,0,255}};
+    g.reset();
+    Bytes out(EP_HD_W*EP_HD_H*4);
+    assert(!ep_stage_draw(&g,out.data(),int(out.size())-1,0));
+    g.view.hero.face=-1;
+    assert(ep_stage_draw(&g,out.data(),int(out.size()),0));
+    size_t at=4*(264*EP_HD_W+134);
+    assert(out[at]==0 && out[at+1]==255 && out[at+4]==255);
+    for(int i=0;i<12;++i)g.tick(EP_RIGHT);
+    assert(g.view.hero.x==1207);
+    for(int i=0;i<32;++i)g.tick(i==0?EP_RIGHT|EP_JUMP:0);
+    assert(g.view.hero.x==1207 && g.view.hero.z==0); // short jump returns to launch
+    for(int i=0;i<32;++i)g.tick(EP_RIGHT|(i==0?EP_JUMP:0));
+    assert(g.view.hero.x==1335 && g.view.hero.z==0 && g.motion.air<0);
+    assert(g.tick(EP_HIT)&EP_SOUND_SWING);
+    assert(g.heroFrame()==0);
+    g.reset();
+    assert(g.motion.air<0 && !g.view.hero.punch && g.view.hero.x==1180);
+    assert(!ep_stage_attach_hd(&g,"",nullptr,nullptr,0));
+    assert(g.pack && g.view.hasFloor);
+    std::puts("HD frame bounds, mirror, attack, jump, recovery and retry OK");
+}
 int main(int argc,char **argv) {
+    checkHD();
     checkTerrain();
     char message[200]={};
     assert(!ep_stage_open("",message,sizeof message) && message[0]);

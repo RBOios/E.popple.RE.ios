@@ -16,6 +16,12 @@ typedef struct {
 } EPStageState;
 enum { EP_STAGE_W=320, EP_STAGE_H=200, EP_STAGE_DAMAGE=32, EP_STAGE_BREAK=64 };
 void *ep_stage_open(const char *play, char *error, int capacity);
+// Decoder is called synchronously while opening the optional folder. It writes
+// top-down premultiplied RGBA, cropping the upper-left source rectangle first.
+typedef int (*EPStagePNG)(const char *path, int sourceW, int sourceH,
+                          int cropW, int cropH, int w, int h, uint8_t *out);
+int ep_stage_attach_hd(void *handle, const char *root, EPStagePNG decode, char *error, int capacity);
+enum { EP_HD_W=640, EP_HD_H=400 };
 void ep_stage_reset(void *handle);
 void ep_stage_close(void *handle);
 unsigned ep_stage_tick(void *handle, unsigned keys);

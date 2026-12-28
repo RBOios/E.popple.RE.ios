@@ -251,6 +251,21 @@ private final class FolderLink {
 }
 
 final class Installation: ObservableObject {
+    @Published private(set) var graphics = GraphicsFolder.restore()
+    func connectGraphics(_ url: URL) {
+        do {
+            graphics = try GraphicsFolder.connect(url)
+            failed = false
+            message = "HD 폴더를 연결했습니다. 타이틀 화면에서 첫 맵을 불러옵니다."
+        } catch { showError(error, operation: "HD 폴더 연결") }
+    }
+    func unlinkGraphics() {
+        GraphicsFolder.forget()
+        graphics = nil
+        failed = false
+        message = "HD 폴더 연결을 해제했습니다. 파일은 그대로 남아 있습니다."
+        SessionLog.record("MAP000 HD 폴더 연결 해제")
+    }
     @Published private var link: FolderLink?
     @Published private(set) var hasCopy = FileManager.default.fileExists(atPath: DataStore.installed.path)
     @Published var edition = DataStore.edition

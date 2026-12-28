@@ -76,7 +76,7 @@ private final class PracticeSession: ObservableObject {
     private let directions: Set<PadKey> = [.left, .right, .up, .down]
     private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
 
-    func open(_ play: URL, reduceMotion: Bool) {
+    func open(_ play: URL, graphics: GraphicsFolder?, reduceMotion: Bool) {
         SessionLog.record("타이틀 열기 · MAP000 불러오기")
         audio = play.appendingPathComponent("Remaster/assets/audio")
         let session = AVAudioSession.sharedInstance()
@@ -84,14 +84,15 @@ private final class PracticeSession: ObservableObject {
         try? session.setActive(true)
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let frames = titleFrames(play, reduceMotion: reduceMotion)
-            let loaded = Result { try Stage(play: play) }
+            let loaded = Result { try Stage(play: play, graphics: graphics) }
             DispatchQueue.main.async { [weak self] in
                 guard let self = self, self.audio != nil else { return }
                 switch loaded {
                 case .success(let stage):
                     self.stage = stage
                     let map = ep_stage_state(stage.engine)
-                    let background = stage.background == nil ? "기본" : "PNG"
+                    self.stagePixels = [UInt8](repeating: 0, count: stage.width * stage.height * 4)
+                    let background = stage.hd ? "HD" : (stage.background == nil ? "기본" : "PNG")
                     SessionLog.record("MAP000 준비 완료 · \(map.mapWidth)×\(map.mapHeight) · 배경 \(background) · 지형 \(map.hasFloor) · 적 \(map.enemies)")
                 case .failure(let error):
                     self.loadingError = error.localizedDescription
@@ -268,8 +269,8 @@ private final class PracticeSession: ObservableObject {
         if inStage, let stage = stage {
             state = ep_stage_state(stage.engine)
             game.one.heavy = state.hero.heavy
-            if ep_stage_draw(stage.engine, &stagePixels, 256000, stage.background == nil ? 0 : 1) != 0 {
-                screen = rgba(stagePixels, 320, 200)
+            if ep_stage_draw(stage.engine, &stagePixels, Int32(stage.width * stage.height * 4), stage.background == nil ? 0 : 1) != 0 {
+                screen = rgba(stagePixels, stage.width, stage.height)
             }
         } else if ep_practice_draw(&game, &pixels, 331776) != 0 {
             screen = rgba(pixels, 384, 216)
@@ -345,6 +346,7 @@ private final class PracticeSession: ObservableObject {
 
 struct PracticeView: View {
     let play: URL
+    let graphics: GraphicsFolder?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -366,7 +368,7 @@ struct PracticeView: View {
         }
         .preferredColorScheme(.dark)
         .statusBarHidden()
-        .onAppear { session.open(play, reduceMotion: reduceMotion) }
+        .onAppear { session.open(play, graphics: graphics, reduceMotion: reduceMotion) }
         .onChange(of: phase) { state in
             if state != .active { session.suspend() } else { session.refreshControllers() }
         }
@@ -412,7 +414,8 @@ struct PracticeView: View {
                         Text(session.notice.isEmpty ? padHint : session.notice)
                             .foregroundStyle(session.notice.isEmpty ? Color.secondary : amber)
                             .font(.footnote).fixedSize(horizontal: false, vertical: true)
-                        Text("원본의 시작 위치와 적 배치를 사용합니다. 전투와 통행 판정은 시험용이며 PAK의 HD 그래픽은 아직 지원하지 않습니다.")
+                        Text(graphics == nil ? "기본 화면입니다. 홈에서 HD 폴더를 연결할 수 있습니다." :
+                             "MAP000 HD · 방향을 누른 채 A로 발판을 건너세요. 전투와 착지 판정은 시험용입니다.")
                             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                     .padding(size.height<450 ? 12 : 22)
@@ -522,6 +525,15 @@ struct PracticeView: View {
         if !session.inStage {
             return session.game.health > 0 ? "과녁 근처에서 X로 공격" :
                 (session.autoPick ? "보라색 구슬 위로 이동" : "구슬 가까이에서 X로 줍기")
+        }
+        if session.stage?.hd == true {
+            let hero = session.state.hero
+            if hero.x >= 2664 && hero.y >= 1088 { return "위쪽으로 이동하며 A로 올라가기" }
+            if session.state.phase == 2 && hero.y >= 992 { return "위쪽으로 이동하며 A로 한 번 더 점프" }
+            if hero.x < 2664 && (session.state.phase == 3 || (hero.x < 1328 && hero.z == 0)) {
+                return "발판 끝에서 오른쪽을 누른 채 A로 점프"
+            }
+            if session.state.phase == 0 { return "화살표를 따라 이동  ·  B 교체" }
         }
         switch session.state.phase {
         case 1: return "X 공격  ·  A 점프 회피"
