@@ -182,6 +182,8 @@ struct Game {
         view.remaining=view.enemies-view.defeated;
         view.pcMotion=detailed();
         view.running=control.running();
+        view.longJumpReady=control.longJumpReady();
+        view.hop=control.state==Control::Action::Hop?(control.longHop?2:1):0;
     }
     int project(int x,int y) const {
         if(!view.hasFloor) return y;
@@ -290,8 +292,14 @@ struct Game {
         }
         if(detailed()) {
             if(!damageTimer || control.airborne()) {
+                const bool wasRunning=control.running();
                 ev|=control.step(h,terrain(limit),pack->moves[h.heavy],camera,dx,dy,
                                  damageTimer?0u:input,damageTimer?0u:edge);
+                if(!wasRunning && control.running())++view.runs;
+                if(ev&EP_STAGE_RUN) {
+                    if(control.longHop)++view.longJumps;
+                    else ++view.shortJumps;
+                }
                 if(ev&EP_SOUND_SWING)swing=(swing+1)%100000;
                 active=control.active;
             }

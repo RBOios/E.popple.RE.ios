@@ -1,0 +1,42 @@
+@main
+struct TouchRunTest {
+    static func main() {
+        for dir in [-1, 1] {
+            var stick = TouchRun()
+            precondition(!stick.enabled && !stick.moving && !stick.requestsRun)
+            stick.steer(horizontal: dir, at: 1.000)
+            stick.steer(horizontal: 0, at: 1.006)
+            stick.steer(horizontal: dir, at: 1.310)
+            precondition(stick.requestsRun)
+            stick.steer(horizontal: dir, at: 2.000)
+            precondition(stick.requestsRun)
+            stick.steer(horizontal: 0, at: 2.050)
+            precondition(!stick.requestsRun)
+            stick.steer(horizontal: dir, at: 3)
+            stick.steer(horizontal: dir, at: 3.32)
+            stick.steer(horizontal: 0, at: 3.34)
+            stick.steer(horizontal: dir, at: 3.36)
+            precondition(!stick.requestsRun)
+            stick.steer(horizontal: 0, at: 3.37)
+            stick.steer(horizontal: -dir, at: 3.40)
+            precondition(!stick.requestsRun)
+            stick.cancelGesture()
+            stick.steer(horizontal: -dir, at: 3.50)
+            precondition(!stick.requestsRun)
+            stick.toggle()
+            precondition(stick.requestsRun)
+            stick.cancelGesture()
+            precondition(stick.enabled && !stick.requestsRun)
+            stick.steer(horizontal: dir, at: 5)
+            precondition(stick.requestsRun)
+            stick.toggle()
+            precondition(!stick.enabled && !stick.requestsRun && stick.moving)
+            stick.cancelGesture()
+            stick.steer(horizontal: dir, at: 10)
+            stick.steer(horizontal: 0, at: 10.13)
+            stick.steer(horizontal: dir, at: 10.35)
+            precondition(stick.requestsRun)
+        }
+        print("Touch run passed for both directions, fast release, timeout, pause and toggle")
+    }
+}

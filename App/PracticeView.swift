@@ -49,6 +49,8 @@ private final class PracticeSession: ObservableObject {
     @Published var selected = 0
     @Published var padCount = 0
     @Published var buttons = Set<PadKey>()
+    @Published private(set) var touchRun = TouchRun()
+    var supportsRun: Bool { inStage && state.pcMotion != 0 }
     @Published var autoPick = true
     @Published var hiphop = false
     @Published var muted = false
@@ -177,6 +179,7 @@ private final class PracticeSession: ObservableObject {
         screen = nil
         music?.stop()
         buttons = []
+        touchRun = TouchRun()
         pending = []
         notice = ""
         previous = allKeys
@@ -200,6 +203,7 @@ private final class PracticeSession: ObservableObject {
         }
         pending = []
         buttons = []
+        touchRun.cancelGesture()
         SessionLog.record(inStage ? "MAP000 시작" : "\(players)인 연습 시작")
         ep_practice_begin(&game, Int32(players))
         render()
@@ -207,12 +211,18 @@ private final class PracticeSession: ObservableObject {
         resume()
         sound("SELECT2")
     }
+    private func logMovement() {
+        guard supportsRun else { return }
+        SessionLog.record("MAP000 이동 · 달리기 \(state.runs)회 · 짧은 도약 \(state.shortJumps)회 · 멀리뛰기 \(state.longJumps)회")
+    }
     func pause() {
         guard page == .playing else { return }
+        logMovement()
         SessionLog.record(inStage ? "MAP000 일시 정지 · 위치 \(state.hero.x),\(state.hero.y) · 체력 \(state.hero.hp) · 처치 \(state.defeated)" : "연습 일시 정지")
         page = .paused
         music?.pause()
         buttons = []
+        touchRun.cancelGesture()
         pending = []
         previous = allKeys
     }
@@ -251,9 +261,18 @@ private final class PracticeSession: ObservableObject {
             if buttons.insert(key).inserted { pending.insert(key) }
         } else { buttons.remove(key) }
     }
-    func steer(_ keys: Set<PadKey>) {
+    func steer(_ keys: Set<PadKey>, at timestamp: TimeInterval) {
         let next = buttons.subtracting(directions).union(keys)
-        if page == .playing && next != buttons { buttons = next }
+        guard page == .playing, next != buttons else { return }
+        if supportsRun {
+            let horizontal = (keys.contains(.right) ? 1 : 0) - (keys.contains(.left) ? 1 : 0)
+            touchRun.steer(horizontal: horizontal, at: timestamp)
+        }
+        buttons = next
+    }
+    func toggleRun() {
+        guard page == .playing, supportsRun else { return }
+        touchRun.toggle()
     }
     private func bits(_ keys: Set<PadKey>) -> UInt32 {
         var n: UInt32 = 0
@@ -264,6 +283,10 @@ private final class PracticeSession: ObservableObject {
         if keys.contains(.a)     { n |= UInt32(EP_JUMP) }
         if keys.contains(.x)     { n |= UInt32(EP_HIT) }
         if keys.contains(.b)     { n |= UInt32(EP_SWAP) }
+        if supportsRun && touchRun.moving {
+            n |= UInt32(EP_TOUCH_MOVE)
+            if touchRun.requestsRun { n |= UInt32(EP_TOUCH_RUN) }
+        }
         return n
     }
     private func render() {
@@ -343,6 +366,7 @@ private final class PracticeSession: ObservableObject {
             if events & UInt32(EP_SOUND_SWAP) != 0 { sound("ITEMCHAN") }
             render()
             if (inStage && state.complete != 0) || (!inStage && game.score == Int32(EP_GOAL)) {
+                logMovement()
                 SessionLog.record(inStage ? "MAP000 완료 · 처치 \(state.defeated)" : "연습 완료")
                 page = .complete
                 music?.pause()
@@ -458,7 +482,7 @@ struct PracticeView: View {
         let side = size.width > 520 && (size.height < 470 || (session.inStage && size.width > size.height * 1.2))
         let padRatio: CGFloat = session.inStage ? 0.146 : 0.175
         let controls = side ? size.width*padRatio : min(size.width*0.4,size.height*0.22)
-        let padSize = max(90,min(174,controls))
+        let padSize = max(90,min(174,controls,session.supportsRun && !side ? (size.width-84)/2 : 174))
         let solo = session.game.players == 1
         let ratio: CGFloat = session.inStage ? 4.0/3.0 : 16.0/9.0
         let w = min(size.width - (side ? padSize*2+12 : 0),
@@ -479,7 +503,12 @@ struct PracticeView: View {
                 }.accessibilityLabel("일시 정지")
             }.font(.subheadline.bold()).padding(.horizontal, 12)
             HStack(alignment: session.inStage ? .bottom : .center, spacing: 4) {
-                if side { stick(padSize) }
+                if side {
+                    VStack(spacing: 10) {
+                        if session.supportsRun { runButton(compact: false, width: padSize) }
+                        stick(padSize)
+                    }
+                }
                 ZStack(alignment: .top) {
                     if session.inStage, let map = session.stage?.background {
                         mapLayer(map,width: w,height: w/ratio)
@@ -488,16 +517,22 @@ struct PracticeView: View {
                         Image(decorative: image, scale: 1).interpolation(.none).resizable()
                     }
                     Text(hint)
-                        .font(.caption.bold()).foregroundStyle(.white)
+                        .font(.caption.bold()).lineLimit(1).minimumScaleFactor(0.7)
+                        .foregroundStyle(jumpReady ? Color.black : Color.white)
                         .padding(.horizontal,10).padding(.vertical,4)
-                        .background(.black.opacity(0.64),in: Capsule()).padding(.top,5)
+                        .background(jumpReady ? Color.mint : Color.black.opacity(0.72),in: Capsule())
+                        .padding(.top,5).allowsHitTesting(false)
                 }.frame(width: w, height: w/ratio).clipped()
                 if side { actions(padSize) }
             }
             if !side {
-                HStack {
+                HStack(spacing: 0) {
                     stick(padSize)
                     Spacer(minLength: 0)
+                    if session.supportsRun {
+                        runButton(compact: true, width: 50)
+                        Spacer(minLength: 0)
+                    }
                     actions(padSize)
                 }.padding(.horizontal, 14).padding(.top, 6)
             }
@@ -528,6 +563,7 @@ struct PracticeView: View {
             Text("\(session.state.defeated) / \(session.state.enemies)").monospacedDigit()
         }
     }
+    private var jumpReady: Bool { session.supportsRun && session.state.longJumpReady != 0 }
     private var hint: String {
         if !session.inStage {
             return session.game.health > 0 ? "과녁 근처에서 X로 공격" :
@@ -536,11 +572,16 @@ struct PracticeView: View {
         if session.stage?.hd == true {
             let hero = session.state.hero
             if session.state.pcMotion != 0 {
-                if session.state.running != 0 { return "달리기 중  ·  0.3초 이상 달린 뒤 A로 멀리뛰기" }
+                if session.state.hop == 2 { return "멀리뛰기" }
+                if session.state.hop == 1 { return "짧은 도약  ·  다음엔 준비 완료 후 A" }
+                if jumpReady { return "멀리뛰기 준비 완료  ·  발판 끝에서 A" }
+                if session.state.running != 0 { return "달리기 중  ·  방향을 유지하세요" }
                 if hero.x >= 2664 && hero.y >= 1104 { return "화살표를 따라 계단 앞에서 ↑ + A" }
                 if hero.x >= 2664 && hero.y >= 1088 { return "↑ + A로 다음 단 올라가기" }
-                if hero.x >= 2270 && hero.x < 2664 { return "→ 두 번, 꾹 누르고 달리다가 끝에서 A" }
-                if hero.x < 1288 { return "발판 끝에서 → + A  ·  → 두 번 누르면 달리기" }
+                if hero.x >= 2270 && hero.x < 2664 {
+                    return session.touchRun.enabled ? "→ 유지  ·  준비 완료가 뜨면 끝에서 A" : "달리기 버튼을 켜고 → 유지  ·  끝에서 A"
+                }
+                if hero.x < 1288 { return "발판 끝에서 → + A  ·  달리기는 → 두 번" }
                 if session.state.phase == 2 && hero.y >= 992 { return "가운데 높은 단을 밟고 ↑ + A" }
             }
             if hero.x >= 2664 && hero.y >= 1088 { return "위쪽으로 이동하며 A로 올라가기" }
@@ -555,6 +596,27 @@ struct PracticeView: View {
         case 2: return "출구의 민트색 발판 위로 이동"
         default: return session.state.defeated == 0 ? "MAP000  ·  화살표를 따라 이동" : "빨간 축전기를 치면 체력 회복"
         }
+    }
+
+    private func runButton(compact: Bool, width: CGFloat) -> some View {
+        let on = session.touchRun.enabled
+        let layout = compact ? AnyLayout(VStackLayout(spacing: 2)) : AnyLayout(HStackLayout(spacing: 5))
+        return Button { session.toggleRun() } label: {
+            layout {
+                Image(systemName: "figure.run").font(.system(size: 17, weight: .bold))
+                Text(on ? "달리기 켬" : "달리기").font(.system(size: compact ? 11 : 13, weight: .bold))
+                    .lineLimit(1).minimumScaleFactor(0.8)
+            }
+            .frame(width: min(112, width), height: compact ? 54 : 44)
+            .foregroundStyle(on ? Color.black : Color.white)
+            .background(on ? Color.mint : Color.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 15))
+            .overlay(RoundedRectangle(cornerRadius: 15).stroke(Color.mint.opacity(0.65), lineWidth: 1))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("터치 달리기")
+        .accessibilityValue(Text(on ? "켬" : "끔"))
+        .accessibilityHint("켜면 좌우 방향을 누르는 동안 달립니다")
     }
 
     private func stick(_ size: CGFloat) -> some View {
@@ -576,8 +638,8 @@ struct PracticeView: View {
             var set = Set<PadKey>()
             if abs(dx)>threshold { set.insert(dx>0 ? .right : .left) }
             if abs(dy)>threshold { set.insert(dy>0 ? .down : .up) }
-            session.steer(set)
-        }.onEnded { _ in session.steer([]) })
+            session.steer(set, at: event.time.timeIntervalSinceReferenceDate)
+        }.onEnded { event in session.steer([], at: event.time.timeIntervalSinceReferenceDate) })
         .accessibilityLabel("이동")
     }
     private func actions(_ size: CGFloat) -> some View {

@@ -16,6 +16,7 @@ struct Control {
     std::array<int,2> beltAge{};
     bool airborne() const {return state==Action::Jump || state==Action::Hop;}
     bool running() const {return state==Action::Run;}
+    bool longJumpReady() const {return running() && age>=17;}
     void enter(Action next) {state=next;age=0;}
     void interrupt(EPStagePlayer &h) {
         h.walk=h.punch=chainTime=chain=hitStop=tapDir=0;
@@ -90,7 +91,7 @@ struct Control {
     }
     void beginJump(EPStagePlayer &h) {
         const bool run=running();
-        longHop=run && age>=17;
+        longHop=longJumpReady();
         launch={h.x,h.y};
         h.z=h.punch=h.walk=fall=chainTime=tapDir=0;
         airStrike=-1;movingStrike=false;hit=false;
@@ -201,20 +202,22 @@ struct Control {
         }
         if(chainTime)--chainTime;
         const int vy=h.heavy?160:192;
+        const bool touch=input&EP_TOUCH_MOVE;
+        const bool fast=touch && (input&EP_TOUCH_RUN);
+        if(touch)tapDir=0;
         if(running()) {
-            if(dx!=h.face) {enter(Action::Idle);h.walk=0;return 0;}
+            if(dx!=h.face || (touch && !fast)) {enter(Action::Idle);h.walk=0;return 0;}
             frame=(h.heavy?120:124)+age%(h.heavy?32:23);
             move(h,t,dx*(h.heavy?640:768),dy*vy/2);
             if(edge&EP_JUMP) {beginJump(h);return EP_SOUND_JUMP|EP_STAGE_RUN;}
             ++age;return 0;
         }
         if(tapDir && ++tapAge>10)tapDir=0;
-        if(dx && (edge&(EP_LEFT|EP_RIGHT))) {
-            if(tapDir==dx) {
-                h.face=dx;tapDir=0;enter(Action::Run);return 0;
-            }
-            tapDir=dx;tapAge=0;
+        const bool padPress=!touch && dx && (edge&(EP_LEFT|EP_RIGHT));
+        if(dx && (fast || (padPress && tapDir==dx))) {
+            h.face=dx;tapDir=0;enter(Action::Run);return 0;
         }
+        if(padPress) {tapDir=dx;tapAge=0;}
         if(!dx && !dy) {
             h.walk=0;
             if(state!=Action::Idle)enter(Action::Idle);

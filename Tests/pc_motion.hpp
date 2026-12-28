@@ -79,8 +79,31 @@ static void checkControl() {
         c.belts(h,t,cam);assert(c.rx==128 && c.ry==128);
         c.belts(h,t,cam);assert(h.x==1745 && h.y==1125);
         cam.x=1112;
+        // The touch recognizer supplies the run request. The pad's original
+        // double-press window must not apply to an ordinary touch direction.
+        for(unsigned dir:{EP_LEFT,EP_RIGHT}) {
+            c=Control{};h={1460,1132,0,1,heavy,0,0,8,0};held=0;
+            const unsigned walk=dir|EP_TOUCH_MOVE, fast=walk|EP_TOUCH_RUN;
+            step(walk,3);step(0);step(walk,4);
+            assert(!c.running());
+            step(fast,17);
+            assert(c.running() && !c.longJumpReady());
+            step(fast);
+            assert(c.longJumpReady());
+            step(walk);
+            assert(!c.running() && !c.longJumpReady());
+            step(fast,17);assert(step(fast|EP_JUMP)&EP_STAGE_RUN);
+            assert(!c.longHop && !c.longJumpReady());
+            step(0,47);
+            step(fast,18);assert(step(fast|EP_JUMP)&EP_STAGE_RUN);
+            assert(c.longHop && !c.longJumpReady());
+            step(0,47);step(fast,5);step(0);
+            assert(!c.running());
+            step(dir,6);step(0,5);step(dir);
+            assert(!c.running());
+        }
     }
-    std::puts("PC walking, run taps, short/long hops, air strikes, hit-confirm, support and belts OK");
+    std::puts("PC walking, run taps, touch toggle, 17-tick threshold, hops, air strikes, hit-confirm, support and belts OK");
 }
 
 static int inspectPNG(const char *,int,int,int,int,int,int,uint8_t *) { return 1; }
@@ -111,5 +134,29 @@ static void checkRoute(Game &game,const char *root) {
         }
         assert(game.view.complete==1 && game.view.remaining==0 && game.view.hero.hp>0);
         std::cout<<"MAP000 HD "<<(swap?"Max":"Min")<<" gate at "<<game.view.tick<<" ticks, hp "<<game.view.hero.hp<<std::endl;
+        // Reproduce the second gap on the actual floor. A single held
+        // direction with the assist switched on must work from a standstill.
+        game.reset();
+        assert(!game.view.runs && !game.view.longJumps && !game.view.shortJumps);
+        game.tick(swap?EP_SWAP:0);
+        for(auto [n,keys]:route) {
+            if(!keys)break;
+            while(n--)game.tick(keys);
+        }
+        assert(game.view.defeated==3 && game.view.hero.x==2567);
+        for(int i=0;i<(swap?10:8);++i)game.tick(EP_UP);
+        game.tick(0);
+        assert(game.view.hero.y==1127 && !game.view.running);
+        constexpr unsigned run=EP_TOUCH_MOVE|EP_TOUCH_RUN|EP_RIGHT;
+        for(int i=0;i<17;++i)game.tick(run);
+        assert(game.view.running && !game.view.longJumpReady);
+        game.tick(run);
+        assert(game.view.longJumpReady && game.view.runs==1);
+        assert(game.tick(run|EP_JUMP)&EP_STAGE_RUN);
+        assert(!game.view.longJumpReady && game.view.hop==2 && game.view.longJumps==1 && !game.view.shortJumps);
+        for(int i=0;i<65;++i)game.tick(0);
+        assert(game.view.hero.x>=2664 && !game.control.airborne() && !game.view.running && !game.view.hop);
+        std::cout<<"Single-press touch run "<<(swap?"Max":"Min")<<" 2567,1127 -> "
+                 <<game.view.hero.x<<","<<game.view.hero.y<<std::endl;
     }
 }
