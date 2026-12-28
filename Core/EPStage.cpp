@@ -1,6 +1,6 @@
 #include "EPStage.h"
 #include "EPMap.hpp"
-#include "EPHD.hpp"
+#include "EPControl.hpp"
 #include "EPPixels.hpp"
 #include "EPFilm.h"
 #include <cstdio>
@@ -63,12 +63,15 @@ struct Game {
     Floor floor;
     Bytes sky;
     std::unique_ptr<hd::Pack> pack;
+    Control control;
+    bool detailed() const {return pack && pack->extended();}
+    Control::Terrain terrain(int limit) const {return {floor,layout,limit};}
     struct MotionState {
         int air=-1,ground=300,jumpScale=1,chain=0,attack=0,window=0;
         Point launch;
     } motion;
     bool level(int x,int y,int rise=16) const {
-        const int z=floor.heightAt(x,y,layout);
+        const int z=detailed()?terrain(layout.width).support(x,y):floor.heightAt(x,y,layout);
         return z>=250 && z<800 && std::abs(z-motion.ground)<=rise;
     }
     bool foeStep(const Unit &e,int x,int y) const {
@@ -77,6 +80,7 @@ struct Game {
         return z>=250 && z<800 && std::abs(z-prev)<=16;
     }
     int heroFrame() const {
+        if(detailed())return control.frame;
         const auto &h=view.hero;
         const auto &m=pack->moves[h.heavy];
         if(h.punch) {
@@ -158,6 +162,7 @@ struct Game {
     void reset() {
         camera={layout.view.x,layout.view.y,layout.back.x,layout.back.y};
         motion=MotionState{};
+        control=Control{};
         held=0; vz=0; swing=0; damageTimer=0; view={};
         view.hero={layout.min.x,layout.min.y,0,1,0,0,0,8,0};
         view.gateX=layout.gate.x;view.gateY=layout.gate.y;
@@ -175,6 +180,8 @@ struct Game {
         view.cameraX=camera.x;view.cameraY=camera.y;
         view.backX=camera.backX;view.backY=camera.backY;
         view.remaining=view.enemies-view.defeated;
+        view.pcMotion=detailed();
+        view.running=control.running();
     }
     int project(int x,int y) const {
         if(!view.hasFloor) return y;
@@ -192,6 +199,26 @@ struct Game {
         const int z=floor.heightAt(x,y,layout), prev=floor.heightAt(hero.x,hero.y,layout);
         return z!=9999 && std::abs(z-prev)<=12+hero.z;
     }
+    bool strike(const Unit &e,int range,int depth) const {
+        const auto &h=view.hero;
+        if(!detailed())return range>=-9 && range<=(h.heavy?57:49) && std::abs(depth)<21 && h.z<24;
+        // MFM offsets are signed bytes in the original contact calculation.
+        // Disc uses the original 11 x 39 x 8 half-width, height and depth.
+        const bool prop=e.type==Kind::Capacitor;
+        const bool disc=e.type==Kind::Disc;
+        const bool second=h.heavy || (control.state==Control::Action::Jump && !control.movingStrike);
+        const auto &parts=pack->cast[h.heavy].frames.at(control.frame);
+        if(parts.size()<size_t(1+second))return false;
+        const auto &part=parts[parts.size()-1-second];
+        const int start=h.x+h.face*(int(int8_t(part.x))-4);
+        const int end=start+h.face*(second?(h.heavy?25:36):18);
+        const int top=h.y+int(int8_t(part.y))-control.ground-h.z;
+        const int bottom=e.y-floor.heightAt(e.x,e.y,layout);
+        const int width=prop?30:disc?11:16,height=prop?51:disc?39:48;
+        if(prop?(depth<=-8 || depth>=18):std::abs(depth)>=(disc?16:20))return false;
+        return top<bottom && top+(second && h.heavy?22:24)>bottom-height &&
+               (std::abs(start-e.x)<width || std::abs(end-e.x)<width);
+    }
     unsigned tick(unsigned input) {
         if(view.complete) return 0;
         int &time=view.tick;
@@ -201,41 +228,45 @@ struct Game {
         auto &h=view.hero;
         if(h.hurt) --h.hurt;
         if(damageTimer) --damageTimer;
-        if(h.punch) --h.punch;
+        if(!detailed() && h.punch) --h.punch;
         if(motion.window) --motion.window;
         if(!motion.window) motion.chain=0;
-        if((edge&EP_SWAP) && !damageTimer) {
+        if((edge&EP_SWAP) && !damageTimer && (!detailed() || !control.airborne())) {
+            control.interrupt(h);
             h.heavy^=1; h.punch=0; motion.chain=0;
             ev|=EP_SOUND_SWAP;
         }
         int dx=!!(input&EP_RIGHT)-!!(input&EP_LEFT);
         int dy=!!(input&EP_DOWN)-!!(input&EP_UP);
         if(damageTimer) dx=dy=0;
-        if((edge&EP_JUMP) && !h.z && motion.air<0 && !damageTimer) {
-            if(pack) {
-                motion.air=0; motion.launch={h.x,h.y}; h.punch=0;
-                motion.jumpScale=dy<0 && h.x>=2600 ? 2:1;
-            } else vz=10;
-            ev|=EP_SOUND_JUMP;
-        } else if(motion.air>=0)++motion.air;
-        if(pack && motion.air>=0)h.z+=motion.jumpScale*pack->moves[h.heavy].rise[motion.air];
-        if(!pack && (h.z || vz)) {h.z=std::max(0,h.z+vz);vz=h.z?vz-1:0;}
-        if(dx && h.punch<7)h.face=dx;
-        if(!h.punch && !damageTimer && (input&EP_HIT)){
-            if(pack) {
-                auto &moves=pack->moves[h.heavy].attacks;
-                motion.attack=motion.air>=0?0:1+motion.chain%(int(moves.size())-1);
-                motion.chain=motion.attack;
-                h.punch=int(moves[motion.attack].flags.size());
-                motion.window=h.punch+12;
-            } else h.punch=h.heavy?23:16;
-            swing=(swing+1)%100000;
-            ev|=EP_SOUND_SWING;
-        }
-        bool active=h.punch>=9 && h.punch<=13;
-        if(pack && h.punch) {
-            const auto &flags=pack->moves[h.heavy].attacks[motion.attack].flags;
-            active=flags[flags.size()-h.punch]==3;
+        bool active=false;
+        if(!detailed()) {
+            if((edge&EP_JUMP) && !h.z && motion.air<0 && !damageTimer) {
+                if(pack) {
+                    motion.air=0; motion.launch={h.x,h.y}; h.punch=0;
+                    motion.jumpScale=dy<0 && h.x>=2600 ? 2:1;
+                } else vz=10;
+                ev|=EP_SOUND_JUMP;
+            } else if(motion.air>=0)++motion.air;
+            if(pack && motion.air>=0)h.z+=motion.jumpScale*pack->moves[h.heavy].rise[motion.air];
+            if(!pack && (h.z || vz)) {h.z=std::max(0,h.z+vz);vz=h.z?vz-1:0;}
+            if(dx && h.punch<7)h.face=dx;
+            if(!h.punch && !damageTimer && (input&EP_HIT)){
+                if(pack) {
+                    auto &moves=pack->moves[h.heavy].attacks;
+                    motion.attack=motion.air>=0?0:1+motion.chain%(int(moves.size())-1);
+                    motion.chain=motion.attack;
+                    h.punch=int(moves[motion.attack].flags.size());
+                    motion.window=h.punch+12;
+                } else h.punch=h.heavy?23:16;
+                swing=(swing+1)%100000;
+                ev|=EP_SOUND_SWING;
+            }
+            active=h.punch>=9 && h.punch<=13;
+            if(pack && h.punch) {
+                const auto &flags=pack->moves[h.heavy].attacks[motion.attack].flags;
+                active=flags[flags.size()-h.punch]==3;
+            }
         }
         // Keep the closest unengaged group in view until its encounter ends.
         int limit=layout.width-20;
@@ -243,12 +274,12 @@ struct Game {
             const auto &e=units[i];
             if(!foe(e.type) || !e.hp)continue;
             limit=std::min(limit,layout.placed[i].at.x+120);
-            if(!h.z && dx && sign(e.x-h.x)==dx && std::abs(e.x-h.x)<=27 &&
+            if(!h.z && !control.airborne() && dx && (!detailed() || std::abs(control.ground-floor.heightAt(e.x,e.y,layout))<=16) && sign(e.x-h.x)==dx && std::abs(e.x-h.x)<=27 &&
                std::abs(e.y-h.y)<17)dx=0;
         }
         int speed=(h.heavy || dy)?2:3;
         if(h.punch>=9 && !h.z)speed=1;
-        if((input&EP_HIT) && !h.z) {
+        if((input&EP_HIT) && !h.z && !control.airborne() && (!detailed() || !h.punch)) {
             int near=h.heavy?57:49;
             for(auto &e:units)if(e.hp && foe(e.type) && std::abs(h.y-e.y)<21 &&
                                   std::abs(e.x-h.x)<near && e.x!=h.x) {
@@ -257,7 +288,16 @@ struct Game {
                 if(dx && h.face!=dx)dx=0;
             }
         }
-        if(pack) moveHD(dx,dy,limit);
+        if(detailed()) {
+            if(!damageTimer || control.airborne()) {
+                ev|=control.step(h,terrain(limit),pack->moves[h.heavy],camera,dx,dy,
+                                 damageTimer?0u:input,damageTimer?0u:edge);
+                if(ev&EP_SOUND_SWING)swing=(swing+1)%100000;
+                active=control.active;
+            }
+            motion.ground=control.ground;
+            motion.air=control.airborne()?control.age:-1;
+        } else if(pack) moveHD(dx,dy,limit);
         else {
             int nextX=std::min(h.x+dx*speed,limit);
             int slope=view.hasFloor ? 0 : center(nextX)-center(h.x);
@@ -276,18 +316,27 @@ struct Game {
             if(e.stun) --e.stun;
             if(e.cooldown) --e.cooldown;
             if(!e.hp)continue;
-            if(e.type==Kind::Belt && !h.z && h.y>=e.y && h.y<=e.y+43 && h.x>=e.x-40 && h.x<=e.x) {
+            if(!detailed() && e.type==Kind::Belt && !h.z && h.y>=e.y && h.y<=e.y+43 && h.x>=e.x-40 && h.x<=e.x) {
                 int x=h.x+(e.x<1900?1:-1);
-                if(x<=limit && motion.air<0 && pass(x,h.y,h)) h.x=x;
+                if(detailed() && motion.air<0) {
+                        control.interrupt(h);
+                        control.move(h,terrain(limit),e.face*8*256,0);
+                        motion.ground=control.ground;
+                    } else if(x<=limit && motion.air<0 && pass(x,h.y,h)) h.x=x;
             }
             if(!foe(e.type) && e.type!=Kind::Capacitor) continue;
             int diff=e.x-h.x,depth=e.y-h.y;
             int range=diff*h.face;
-            if(active && e.hitBy!=swing && range>=-9 &&
-               range<=(h.heavy?57:49) && std::abs(depth)<21 && h.z<24 && !damageTimer) {
+            if(active && e.hitBy!=swing && !damageTimer && strike(e,range,depth)) {
+                if(detailed()) {
+                    control.confirm(h);
+                    if(control.airborne() || control.chain==2)ev|=EP_STAGE_MEDIUM;
+                    else if(control.chain==3)ev|=EP_STAGE_HEAVY;
+                    else if(control.chain>3)ev|=EP_STAGE_FINISH;
+                }
                 e.hitBy=swing;
                 e.flash=10; e.stun=17; e.warning=0; e.cooldown=24;
-                e.hp=std::max(0,e.hp-(h.heavy?2:1));
+                e.hp=std::max(0,e.hp-(detailed()?control.damage:(h.heavy?2:1)));
                 ev|=EP_SOUND_HIT;
                 if(!e.hp) {
                     ev|=EP_STAGE_BREAK; e.flash=21;
@@ -317,12 +366,16 @@ struct Game {
                     e.warning=e.type==Kind::Stander?22:28;
             } else if(!--e.warning) {
                 e.cooldown=54;
-                if(!h.hurt && h.z<14 && std::abs(diff)<=reach+6 && std::abs(depth)<20) {
+                if(!h.hurt && (detailed()?std::abs(control.ground+h.z-floor.heightAt(e.x,e.y,layout))<14:h.z<14) && std::abs(diff)<=reach+6 && std::abs(depth)<20) {
                     h.hp=std::max(0,h.hp-1);
                     damageTimer=8; h.hurt=64;
                     ev|=EP_STAGE_DAMAGE;
                     int x=h.x+e.face*8;
-                    if(x<=limit && motion.air<0 && pass(x,h.y,h)) h.x=x;
+                    if(detailed() && motion.air<0) {
+                        control.interrupt(h);
+                        control.move(h,terrain(limit),e.face*8*256,0);
+                        motion.ground=control.ground;
+                    } else if(x<=limit && motion.air<0 && pass(x,h.y,h)) h.x=x;
                 }
             }
         }
@@ -393,6 +446,11 @@ struct HDView:PixelCanvas {
         std::memset(pixels,255,W*H*4);
         blit(pack.sky,-2*g.camera.backX,-2*g.camera.backY);
         blit(pack.map,-2*cx,-2*cy);
+        if(pack.extended()) {
+            const Point stairs[]={{2767,1049},{2768,1077},{2788,1048},{2788,1077},{2809,1048},{2809,1077}};
+            for(int i:{0,2,4,1,3,5})
+                blit(pack.stairs[i],2*(stairs[i].x-cx),2*(stairs[i].y-cy));
+        }
         const auto &h=g.view.hero;
         int hx=2*(h.x-cx),hy=2*(g.heroY()-cy),lift=hy-2*h.z;
         // Six enemies plus the player. Sort using floor depth, not jump height.
@@ -448,7 +506,10 @@ struct HDView:PixelCanvas {
         int dx=goal.x-h.x,dy=goal.y-h.y;
         if((std::abs(dx)>68 || std::abs(dy)>20 || !found) && !g.view.complete) {
             if(h.x<2580 && dx>160)dy=1130-h.y;
-            if(h.x>=2664 && h.y>=1088){dx=0;dy=-100;}
+            if(h.x>=2664 && h.y>=1088){
+                dx=pack.extended() && h.y>=1104?2798-h.x:0;
+                dy=std::abs(dx)>22?0:-100;
+            }
             double a=std::atan2(dy,dx);
             int mx=std::clamp(hx+int(99*std::cos(a)),22,W-22);
             int my=std::clamp(lift-38+int(79*std::sin(a)),48,H-18);
@@ -715,6 +776,11 @@ void *ep_stage_open(const char *play,char *error,int capacity) {
     } catch(const std::runtime_error &e) {fail(e.what());}
     catch(...) {fail("첫 맵을 읽을 수 없습니다. 데이터 폴더를 확인하세요.");}
     return nullptr;
+}
+int ep_stage_has_hd(const char *root) {
+    if(!root || !*root)return 0;
+    try { ep::hd::identify(root); return 1; }
+    catch(...) { return 0; }
 }
 int ep_stage_attach_hd(void *handle,const char *root,EPStagePNG decode,char *error,int capacity) {
     using namespace ep;

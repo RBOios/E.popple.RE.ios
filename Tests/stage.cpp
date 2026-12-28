@@ -116,8 +116,10 @@ static void checkHD() {
     assert(g.pack && g.view.hasFloor);
     std::puts("HD frame bounds, mirror, attack, jump, recovery and retry OK");
 }
+#include "pc_motion.hpp"
 int main(int argc,char **argv) {
     checkHD();
+    checkControl();
     checkTerrain();
     char message[200]={};
     assert(!ep_stage_open("",message,sizeof message) && message[0]);
@@ -150,6 +152,7 @@ int main(int argc,char **argv) {
         assert(play(ptr,false,true)==minTime);
         std::cout<<"Retail entry, "<<layout.placed.size()<<" placements, clear ticks "
                  <<minTime<<" / "<<maxTime<<", KO "<<play(ptr,false,false)<<std::endl;
+        if(argc>2)checkRoute(*static_cast<Game*>(ptr),argv[2]);
         ep_stage_close(ptr);
     }
 }

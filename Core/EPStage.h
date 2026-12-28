@@ -13,13 +13,16 @@ typedef struct {
     int cameraX, cameraY, backX, backY, mapWidth, mapHeight;
     int tick, defeated, enemies, complete, hasFloor, phase, remaining;
     int gateX, gateY;
+    int pcMotion, running;
 } EPStageState;
-enum { EP_STAGE_W=320, EP_STAGE_H=200, EP_STAGE_DAMAGE=32, EP_STAGE_BREAK=64 };
+enum { EP_STAGE_W=320, EP_STAGE_H=200, EP_STAGE_DAMAGE=32, EP_STAGE_BREAK=64, EP_STAGE_RUN=128, EP_STAGE_MEDIUM=256, EP_STAGE_HEAVY=512, EP_STAGE_FINISH=1024 };
 void *ep_stage_open(const char *play, char *error, int capacity);
 // Decoder is called synchronously while opening the optional folder. It writes
 // top-down premultiplied RGBA, cropping the upper-left source rectangle first.
 typedef int (*EPStagePNG)(const char *path, int sourceW, int sourceH,
                           int cropW, int cropH, int w, int h, uint8_t *out);
+// Check folder structure without decoding or enumerating unrelated files.
+int ep_stage_has_hd(const char *root);
 int ep_stage_attach_hd(void *handle, const char *root, EPStagePNG decode, char *error, int capacity);
 enum { EP_HD_W=640, EP_HD_H=400 };
 void ep_stage_reset(void *handle);

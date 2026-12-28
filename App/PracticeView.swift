@@ -93,6 +93,7 @@ private final class PracticeSession: ObservableObject {
                     let map = ep_stage_state(stage.engine)
                     self.stagePixels = [UInt8](repeating: 0, count: stage.width * stage.height * 4)
                     let background = stage.hd ? "HD" : (stage.background == nil ? "기본" : "PNG")
+                    if map.pcMotion != 0 { SessionLog.record("MAP000 · PC 이동표 적용 · 달리기 및 공중 공격") }
                     SessionLog.record("MAP000 준비 완료 · \(map.mapWidth)×\(map.mapHeight) · 배경 \(background) · 지형 \(map.hasFloor) · 적 \(map.enemies)")
                 case .failure(let error):
                     self.loadingError = error.localizedDescription
@@ -330,9 +331,15 @@ private final class PracticeSession: ObservableObject {
             if events & UInt32(EP_STAGE_DAMAGE) != 0 { sound("HITH") }
             if events & UInt32(EP_STAGE_BREAK) != 0 { sound("ENEMYDIE") }
             if events & UInt32(EP_SOUND_PICK) != 0 { sound("PICKGEM") }
-            else if events & UInt32(EP_SOUND_HIT) != 0 { sound("HITM") }
+            else if events & UInt32(EP_SOUND_HIT) != 0 {
+                if events & UInt32(EP_STAGE_FINISH) != 0 { sound("HITB") }
+                else if events & UInt32(EP_STAGE_HEAVY) != 0 { sound("HITH") }
+                else if !inStage || state.pcMotion == 0 || events & UInt32(EP_STAGE_MEDIUM) != 0 { sound("HITM") }
+                else { sound("HITS") }
+            }
             else if events & UInt32(EP_SOUND_SWING) != 0 { sound("WHIP") }
-            if events & UInt32(EP_SOUND_JUMP) != 0 { sound("JUMPS1") }
+            if events & UInt32(EP_STAGE_RUN) != 0 { sound(state.hero.heavy == 0 ? "JUMPR1" : "JUMPR2") }
+            else if events & UInt32(EP_SOUND_JUMP) != 0 { sound("JUMPS1") }
             if events & UInt32(EP_SOUND_SWAP) != 0 { sound("ITEMCHAN") }
             render()
             if (inStage && state.complete != 0) || (!inStage && game.score == Int32(EP_GOAL)) {
@@ -528,6 +535,14 @@ struct PracticeView: View {
         }
         if session.stage?.hd == true {
             let hero = session.state.hero
+            if session.state.pcMotion != 0 {
+                if session.state.running != 0 { return "달리기 중  ·  0.3초 이상 달린 뒤 A로 멀리뛰기" }
+                if hero.x >= 2664 && hero.y >= 1104 { return "화살표를 따라 계단 앞에서 ↑ + A" }
+                if hero.x >= 2664 && hero.y >= 1088 { return "↑ + A로 다음 단 올라가기" }
+                if hero.x >= 2270 && hero.x < 2664 { return "→ 두 번, 꾹 누르고 달리다가 끝에서 A" }
+                if hero.x < 1288 { return "발판 끝에서 → + A  ·  → 두 번 누르면 달리기" }
+                if session.state.phase == 2 && hero.y >= 992 { return "가운데 높은 단을 밟고 ↑ + A" }
+            }
             if hero.x >= 2664 && hero.y >= 1088 { return "위쪽으로 이동하며 A로 올라가기" }
             if session.state.phase == 2 && hero.y >= 992 { return "위쪽으로 이동하며 A로 한 번 더 점프" }
             if hero.x < 2664 && (session.state.phase == 3 || (hero.x < 1328 && hero.z == 0)) {
@@ -606,7 +621,7 @@ struct PracticeView: View {
                         else { session.resume() }
                     }.disabled(blocked).buttonStyle(.borderedProminent).tint(.mint).foregroundStyle(.black)
                     if session.inStage {
-                        Text("MAP000  ·  " + (session.stage?.background == nil ? "대체 그래픽" : "개별 맵 이미지") +
+                        Text("MAP000  ·  " + (session.stage?.hd == true ? "HD" : (session.stage?.background == nil ? "대체 그래픽" : "개별 맵 이미지")) +
                              (session.state.hasFloor == 0 ? "  ·  시험 지형" : "  ·  FLOOR0"))
                             .font(.footnote).foregroundStyle(.secondary)
                     } else {

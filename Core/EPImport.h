@@ -17,6 +17,8 @@ int ep_process(const char *manifest, const char *sourceZIP, const char *director
 // Read only the manifested files under a user-selected Play folder. The PC
 // launcher, readme and mutable game-settings.ini are not required for playback.
 // Use sizesOnly on bookmark restoration, never on initial selection.
+int ep_check_source_play(const char *manifest,const char *play,int sizesOnly,
+                         EPProgress progress,void *context,char *error,int errorCapacity);
 int ep_check_play(const char *manifest, const char *play, int sizesOnly,
                   EPProgress progress, void *context, char *error, int errorCapacity);
 #ifdef __cplusplus

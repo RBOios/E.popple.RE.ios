@@ -59,7 +59,7 @@ struct Dashboard: View {
                     }
                     if store.present && !store.busy && store.edition != .films {
                         Button { training = true } label: {
-                            option("play.fill", "타이틀 화면", store.graphics == nil
+                            option("play.fill", "타이틀 화면", store.graphics == nil && store.bundledGraphics == nil
                                    ? "MAP000 기본 화면 · 1~2인 조작 연습" : "MAP000 HD · 1~2인 조작 연습")
                         }.background(Color.mint.opacity(0.14), in: RoundedRectangle(cornerRadius: 18))
                     }
@@ -104,7 +104,7 @@ struct Dashboard: View {
                                        startPoint: .topLeading, endPoint: .bottomTrailing).ignoresSafeArea())
             .navigationBarTitleDisplayMode(.inline)
             .fullScreenCover(isPresented: $training) {
-                PracticeView(play: store.play, graphics: store.graphics)
+                PracticeView(play: store.play, graphics: store.bundledGraphics ?? store.graphics)
             }
             .fileImporter(isPresented: $picking, allowedContentTypes: selection == .zip ? [.zip] : [.folder]) { result in
                 switch result {
@@ -125,14 +125,16 @@ struct Dashboard: View {
     private var graphicsPanel: some View {
         VStack(alignment: .leading, spacing: 10) {
             Label("첫 맵 HD 그래픽", systemImage: "photo.on.rectangle.angled").font(.headline)
-            if let folder = store.graphics {
+            if let source = store.bundledGraphics {
+                Text(source.url.lastPathComponent + " · 내장 HD 자료 사용 중").font(.footnote)
+            } else if let folder = store.graphics {
                 Text(folder.url.lastPathComponent).font(.callout.monospaced()).lineLimit(1)
                 HStack(spacing: 20) {
                     Button("HD 폴더 변경") { choose(.graphics) }
                     Button("HD 연결 해제") { store.unlinkGraphics() }
                 }.font(.subheadline.bold()).foregroundStyle(Color.mint)
             } else {
-                Text("선택 사항입니다. 압축을 푼 폴더에서 assets와 images가 함께 보이는 곳을 선택하세요.")
+                Text("assets와 images가 함께 있는 HD 폴더 또는 압축을 푼 Popple-iOS-Port 폴더를 선택하세요.")
                     .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Button { choose(.graphics) } label: {
                     Label("HD 폴더 선택", systemImage: "folder.fill").font(.subheadline.bold())

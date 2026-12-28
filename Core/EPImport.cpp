@@ -376,7 +376,7 @@ void process(Entries &items, Meter &meter, Archive *zip, const fs::path &root) {
 
 static int runImport(const char *manifest, const char *sourceZIP, const char *directory,
                      EPProgress progress, void *context, char *error, int errorCapacity,
-                     bool external, bool sizesOnly) {
+                     bool external, bool sizesOnly, bool sourceFolder=false) {
     bool created=false;
     int code=1;
     auto fail=[&](const char *why) {
@@ -386,6 +386,18 @@ static int runImport(const char *manifest, const char *sourceZIP, const char *di
         check(manifest && directory && *directory,"경로를 확인하세요.");
         Meter meter{progress,context};
         auto entries=manifestAt(manifest,meter);
+        if (sourceFolder) {
+            // The unbundled remaster has no PAK files or Windows stage app.
+            // The Play root and audio still match the PC manifest exactly.
+            check(external && entries.size()==259,"PC판 설치 목록을 확인하세요.");
+            for(auto it=entries.begin();it!=entries.end();) {
+                const auto &name=it->first;
+                if(name.rfind("Play/",0)==0 && (name.find('/',5)==string::npos ||
+                   name.rfind("Play/Remaster/assets/audio/",0)==0))++it;
+                else it=entries.erase(it);
+            }
+            check(entries.size()==142,"PC판 소스 폴더의 검사 목록이 잘못되었습니다.");
+        }
         if (external) {
             entries=externalFiles(entries,directory,meter);
             if (sizesOnly) return 0;
@@ -431,4 +443,9 @@ extern "C" int ep_process(const char *manifest, const char *sourceZIP, const cha
 extern "C" int ep_check_play(const char *manifest, const char *play, int sizesOnly,
                             EPProgress progress, void *context, char *error, int errorCapacity) {
     return runImport(manifest,nullptr,play,progress,context,error,errorCapacity,true,sizesOnly!=0);
+}
+
+extern "C" int ep_check_source_play(const char *manifest,const char *play,int sizesOnly,
+                                   EPProgress progress,void *context,char *error,int errorCapacity) {
+    return runImport(manifest,nullptr,play,progress,context,error,errorCapacity,true,sizesOnly!=0,true);
 }

@@ -1,0 +1,234 @@
+#pragma once
+#include "EPHD.hpp"
+#include <cmath>
+
+namespace ep {
+// Native 60 Hz controller. Keep the fractional part across ticks, including
+// negative steps. The public stage and camera coordinates are whole pixels.
+struct Control {
+    enum class Action { Idle, Walk, Up, Run, Jump, Hop, Slide, Strike };
+    Action state=Action::Idle;
+    int frame=0,age=0,rx=0,ry=0,ground=300;
+    int tapDir=0,tapAge=0,hitStop=0,chain=0,chainTime=0;
+    int airStrike=-1,fall=0,damage=0;
+    bool longHop=false,movingStrike=false,hit=false,active=false;
+    Point launch;
+    std::array<int,2> beltAge{};
+    bool airborne() const {return state==Action::Jump || state==Action::Hop;}
+    bool running() const {return state==Action::Run;}
+    void enter(Action next) {state=next;age=0;}
+    void interrupt(EPStagePlayer &h) {
+        h.walk=h.punch=chainTime=chain=hitStop=tapDir=0;
+        hit=active=false;
+        if(!airborne()) {enter(Action::Idle);frame=0;}
+    }
+
+    struct Terrain {
+        const Floor &floor;
+        const Layout &map;
+        int limit;
+        int height(int x,int y) const {
+            // Open stairs in the MAP000 preview, equivalent to the cleared
+            // event branch. Keep the original floor file immutable.
+            if(x>=2768 && x<2832 && y>=1088 && y<1104)return 339;
+            return floor.heightAt(x,y,map);
+        }
+        int support(int x,int y) const {
+            return std::max({height(x-8,y),height(x,y),height(x+8,y)});
+        }
+        bool slope(int x,int y,int z) const {
+            int l=height(x-8,y),c=height(x,y),r=height(x+8,y);
+            return (l!=c || r!=c) && std::abs(l-c)<=6 && std::abs(r-c)<=6 &&
+                   std::abs(std::max({l,c,r})-z)<=6;
+        }
+    };
+    void move(EPStagePlayer &h,const Terrain &t,int vx,int vy,bool air=false) {
+        const int fx=std::clamp(h.x*256+rx+vx,1142*256,t.limit*256);
+        const int fy=std::clamp(h.y*256+ry+vy,0,(t.map.height-1)*256);
+        auto take=[&](int x,int y) {
+            int z=t.support(x/256,y/256);
+            // This preview still stops at pit edges and retries a missed jump.
+            if(air ? z>ground+h.z : std::abs(z-ground)>6)return false;
+            h.x=x/256;h.y=y/256;rx=x%256;ry=y%256;
+            if(!air)ground=z;
+            return true;
+        };
+        if(take(fx,fy) || air || !vx || !vy)return;
+        if(t.slope(h.x,h.y,ground) && take(fx,h.y*256+ry))return;
+        if(!running() && !take(h.x*256+rx,fy))take(fx,h.y*256+ry);
+    }
+
+    void belts(EPStagePlayer &h,const Terrain &t,const Camera &camera) {
+        for(int i=0;i<2;i++) {
+            int &ticks=beltAge[i],trigger=i?2071:1750;
+            if(camera.x>trigger-(ticks?450:150) && camera.x<trigger+200 &&
+               std::abs(camera.y-1047)<150)ticks=std::min(72,ticks+1);
+            if(ticks<72 || airborne() || h.punch)continue;
+            int lane=h.y/8-1092/8;
+            if(lane<0 || lane>=10)continue;
+            for(int x:{h.x-8,h.x+8}) {
+                int col=x/8-(i?2016:1696)/8-lane;
+                if(col<0 || col>5)continue;
+                size_t at=12+7*size_t(h.y/8*t.floor.cols+x/8);
+                auto a=word(t.floor.data,at);
+                int half=(a&0x8000)?0:t.map.slopes[((a&0x4000)?0:64)+8*(h.y%8)+x%8];
+                if(half!=(col==0))continue;
+                int v=i?192:128;
+                move(h,t,v,v);
+                return;
+            }
+        }
+    }
+
+    void land(EPStagePlayer &h,int z,bool slide) {
+        ground=z;h.z=h.punch=0;airStrike=-1;hitStop=0;
+        enter(slide?Action::Slide:Action::Idle);
+    }
+    void recover(EPStagePlayer &h) {
+        h.x=launch.x;h.y=launch.y;rx=ry=0;
+        land(h,ground,false);frame=0;active=false;
+    }
+    void beginJump(EPStagePlayer &h) {
+        const bool run=running();
+        longHop=run && age>=17;
+        launch={h.x,h.y};
+        h.z=h.punch=h.walk=fall=chainTime=tapDir=0;
+        airStrike=-1;movingStrike=false;hit=false;
+        enter(run?Action::Hop:Action::Jump);
+    }
+    void fly(EPStagePlayer &h,const Terrain &t,const hd::Motion &m,int dx,int dy,
+             unsigned edge,unsigned &events) {
+        const auto &extra=m.extra;
+        const auto &hop=longHop?extra.longHop:extra.shortHop;
+        bool run=state==Action::Hop;
+        bool striking=airStrike>=0;
+        int vx=0,vy=0;
+        if(run) {
+            if(striking) {
+                if(age>=60 || airStrike>=int(extra.runFrames.size()))return recover(h);
+                frame=extra.runFrames[airStrike];
+                active=extra.runFlags[airStrike]==3;
+                h.z+=hop.attackRise[age]-(h.heavy && airStrike>17?4:0);
+                ++airStrike;
+            } else if(age<int(hop.rise.size())) {
+                frame=longHop?(h.heavy?271:266)+age:extra.shortFrames[age];
+                h.z+=hop.rise[age];
+                if(age<5){++age;return;}
+            } else {
+                if(fall>=24)return recover(h);
+                frame=h.heavy?273:304;
+                h.z+=hop.fall[fall++];
+            }
+            vx=h.face*(longHop?1024:768);
+        } else if(striking) {
+            int i=std::min(airStrike++,movingStrike?31:int(m.attacks[0].flags.size())-1);
+            frame=movingStrike?extra.airFrames[i]:m.attacks[0].first+i;
+            active=(movingStrike?extra.airFlags[i]:m.attacks[0].flags[i])==3;
+            h.z+=(movingStrike?m.rise:extra.airRise)[age%32];
+            if(movingStrike)vx=h.face*512;
+        } else {
+            frame=m.jump[age];
+            h.z+=m.rise[age];
+            if(age>=2) {
+                vx=dx*512;vy=dy*230;
+                if((edge&EP_HIT) && age<27) {
+                    if(!dx && dy)move(h,t,0,vy,true);
+                    movingStrike=dx!=0;airStrike=0;
+                    events|=EP_SOUND_SWING;
+                    ++age;return;
+                }
+                if(dx)h.face=dx;
+            }
+        }
+        move(h,t,vx,vy,true);
+        int z=t.support(h.x,h.y);
+        bool descending=run?(striking || age>(longHop?21:17)):age>20;
+        if(descending && z>=ground+h.z && z>=250 && z<800) {
+            land(h,z,run && !striking);
+        } else if((!run && age>=(striking && !movingStrike && !h.heavy?33:31)) ||
+                  h.z< -64) {
+            recover(h);
+        } else if(run && !striking && (edge&EP_HIT) && (!fall || !h.heavy)) {
+            airStrike=0;events|=EP_SOUND_SWING;
+        } else ++age;
+        if(airborne() && striking)damage=2;
+    }
+    // A single swing can touch each target once. Only a confirmed strike
+    // arms the next combo step, even if the attack key stays down.
+    void confirm(const EPStagePlayer &h) {
+        hit=true;
+        hitStop=airborne()?(state==Action::Jump && !movingStrike && h.heavy?8:4):
+                (!h.heavy && chain==1?0:2);
+    }
+    unsigned step(EPStagePlayer &h,const Terrain &t,const hd::Motion &m,const Camera &cam,
+                  int dx,int dy,unsigned input,unsigned edge) {
+        unsigned events=0;
+        active=false;
+        if(hitStop>0) {--hitStop;return 0;}
+        belts(h,t,cam);
+        if(airborne()) {
+            fly(h,t,m,(edge&(EP_LEFT|EP_RIGHT))?0:dx,(edge&(EP_UP|EP_DOWN))?0:dy,edge,events);
+            return events;
+        }
+        if(state==Action::Slide) {
+            auto &j=longHop?m.extra.longHop:m.extra.shortHop;
+            frame=(h.heavy?311:306)+age;
+            move(h,t,h.face*j.slide[age]*256,0);
+            if(++age==17)enter(Action::Idle);
+            return 0;
+        }
+        if(state==Action::Strike && !h.punch) {
+            chainTime=hit?12:0;
+            enter(Action::Idle);
+        }
+        if(!h.punch && (edge&EP_JUMP) && !running()) {
+            beginJump(h);return EP_SOUND_JUMP;
+        }
+        if(!h.punch && (input&EP_HIT)) {
+            chain=chainTime?chain%(int(m.attacks.size())-1)+1:1;
+            hit=false;tapDir=chainTime=h.walk=0;
+            h.punch=int(m.attacks[chain].flags.size());
+            enter(Action::Strike);
+            events|=EP_SOUND_SWING;
+        }
+        if(state==Action::Strike) {
+            auto &clip=m.attacks[chain];
+            frame=clip.first+age;
+            active=clip.flags[age++]==3;
+            damage=h.heavy?(chain==3?4:2):(chain==4?2:1);
+            --h.punch;
+            return events;
+        }
+        if(chainTime)--chainTime;
+        const int vy=h.heavy?160:192;
+        if(running()) {
+            if(dx!=h.face) {enter(Action::Idle);h.walk=0;return 0;}
+            frame=(h.heavy?120:124)+age%(h.heavy?32:23);
+            move(h,t,dx*(h.heavy?640:768),dy*vy/2);
+            if(edge&EP_JUMP) {beginJump(h);return EP_SOUND_JUMP|EP_STAGE_RUN;}
+            ++age;return 0;
+        }
+        if(tapDir && ++tapAge>10)tapDir=0;
+        if(dx && (edge&(EP_LEFT|EP_RIGHT))) {
+            if(tapDir==dx) {
+                h.face=dx;tapDir=0;enter(Action::Run);return 0;
+            }
+            tapDir=dx;tapAge=0;
+        }
+        if(!dx && !dy) {
+            h.walk=0;
+            if(state!=Action::Idle)enter(Action::Idle);
+            frame=h.heavy?(age/3)%29:age%61;
+            ++age;return 0;
+        }
+        Action desired=dy<0?Action::Up:Action::Walk;
+        if(dx)h.face=dx;
+        if(state!=desired) {enter(desired);return 0;}
+        h.walk=1+age%(h.heavy?44:30);
+        frame=(dy<0?(h.heavy?75:93):(h.heavy?30:62))+h.walk-1;
+        move(h,t,dx*256,dy*vy);
+        ++age;
+        return 0;
+    }
+};
+}

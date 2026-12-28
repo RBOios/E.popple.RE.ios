@@ -23,7 +23,7 @@ enum Edition: String, CaseIterable, Identifiable {
     var space: String { self == .films ? "101.9 MB" : "4.44 GB" }
     var instructions: String {
         switch self {
-        case .pc: return "압축을 푼 PoppleHD-V1.0 폴더 또는 그 안의 Play 폴더를 선택하세요."
+        case .pc: return "PoppleHD-V1.0, 그 안의 Play 또는 소스 자료의 Popple-iOS-Port 폴더를 선택하세요."
         case .films: return "영상 3개와 음악 2개가 든 Play 폴더 또는 그 상위 폴더를 선택하세요."
         case .legacy: return "압축을 푼 EPv1.0.2612211015 폴더 또는 그 안의 Play 폴더를 선택하세요."
         }
@@ -146,6 +146,7 @@ private final class FolderLink {
     let selected: URL
     let edition: Edition
     private let scoped: Bool
+    private(set) var sourceGraphics: GraphicsFolder?
     private(set) var play: URL
     private(set) var persistent = true
 
@@ -233,8 +234,17 @@ private final class FolderLink {
                 let relative = try self.locate(root)
                 let folder = relative.isEmpty ? root : root.appendingPathComponent(relative, isDirectory: true)
                 var message = [CChar](repeating: 0, count: 2048)
-                let code = ep_check_play(manifest, folder.path, sizesOnly ? 1 : 0, callback,
-                                         Unmanaged.passUnretained(work).toOpaque(), &message, 2048)
+                let context = Unmanaged.passUnretained(work).toOpaque()
+                let code: Int32
+                if self.edition == .pc && relative == "Play" && ep_stage_has_hd(root.path) == 1 &&
+                    FileManager.default.fileExists(atPath: root.appendingPathComponent("ImageResources").path) {
+                    code = ep_check_source_play(manifest, folder.path, sizesOnly ? 1 : 0, callback,
+                                                context, &message, 2048)
+                    if code == 0 { self.sourceGraphics = GraphicsFolder(self.selected) }
+                } else {
+                    code = ep_check_play(manifest, folder.path, sizesOnly ? 1 : 0, callback,
+                                         context, &message, 2048)
+                }
                 if code == 2 || work.cancelled { throw CancellationError() }
                 guard code == 0 else {
                     throw Problem(reason: String(cString: message) + "\n판본과 기기 다운로드 상태를 확인하세요.")
@@ -277,6 +287,7 @@ final class Installation: ObservableObject {
     @Published var cancelling = false
     private var active: Work?
     private let queue = DispatchQueue(label: "ep.files", qos: .userInitiated)
+    var bundledGraphics: GraphicsFolder? { link?.sourceGraphics }
     var linked: Bool { link != nil }
     var folderName: String { link?.selected.lastPathComponent ?? "" }
     var present: Bool { linked || hasCopy }
@@ -377,7 +388,12 @@ final class Installation: ObservableObject {
                     } else {
                         self.message = "\(target.count)개 파일의 크기와 SHA-256이 모두 일치합니다."
                     }
-                    SessionLog.record("\(operation) 성공 · \(self.edition.label) · \(self.edition.count)개 파일")
+                    if folder?.sourceGraphics != nil {
+                        self.message += "\n소스 폴더의 MAP000 HD 그래픽을 사용합니다."
+                        SessionLog.record("\(operation) 성공 · PC 소스 폴더 · 기본 데이터 및 소리 142개")
+                    } else {
+                        SessionLog.record("\(operation) 성공 · \(self.edition.label) · \(self.edition.count)개 파일")
+                    }
                 case .failure(let error) where error is CancellationError:
                     SessionLog.record("\(operation) 취소")
                     self.message = "작업을 취소했습니다."

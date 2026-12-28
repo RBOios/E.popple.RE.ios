@@ -7,10 +7,39 @@
 
 namespace ep::hd {
 constexpr auto formatError="HD 팩의 동작표 또는 이미지 규격을 확인하세요.";
-constexpr auto missing="HD 팩에 필요한 파일이 없습니다. assets와 images가 있는 폴더를 선택하세요.";
-constexpr auto raw="assets/assets/raw/";
-constexpr auto meta="assets/assets/metadata/";
-constexpr auto art="images/ImageResources/images/";
+constexpr auto missing="HD 팩에 필요한 파일이 없습니다. assets와 images가 있는 폴더 또는 Popple-iOS-Port를 선택하세요.";
+// Always resolve both trees from one grant. Never climb out of the picker root.
+struct Paths {
+    std::string assets, resources;
+    std::string raw() const { return assets+"raw/"; }
+    std::string meta() const { return assets+"metadata/"; }
+    std::string art() const { return resources+"images/"; }
+};
+
+inline fs::path regular(const fs::path &root,const std::string &name) {
+    auto p=root;
+    for(const auto &part:fs::path(name).parent_path()) {
+        p/=part;
+        if(!fs::is_directory(fs::symlink_status(p))) return {};
+    }
+    p/=fs::path(name).filename();
+    return fs::is_regular_file(fs::symlink_status(p)) ? p : fs::path{};
+}
+
+inline Paths identify(const fs::path &root) {
+    require(fs::is_directory(fs::symlink_status(root)),missing);
+    const Paths formats[]={
+        {"assets/assets/","images/ImageResources/"},
+        {"Play/Remaster/assets/","ImageResources/"},
+        {"Popple-iOS-Port/Play/Remaster/assets/","Popple-iOS-Port/ImageResources/"}
+    };
+    for(const auto &paths:formats) {
+        if(!regular(root,paths.raw()+"da5/FLOOR0.DAT").empty() &&
+           !regular(root,paths.raw()+"da3/CPULV1X.MFM").empty() &&
+           !regular(root,paths.art()+"stage-maps/MAP000.png").empty())return paths;
+    }
+    throw std::runtime_error(missing);
+}
 
 struct Image {
     int w=0,h=0;
@@ -20,16 +49,12 @@ struct Image {
 struct Source {
     fs::path root;
     EPStagePNG decode;
+    Paths paths=identify(root);
     size_t remaining=112*1024*1024;
     // All names are fixed in the reader or integer indices from bounded tables.
     fs::path path(const std::string &name) const {
-        auto p=root;
-        for(const auto &part:fs::path(name).parent_path()) {
-            p/=part;
-            require(fs::is_directory(fs::symlink_status(p)),missing);
-        }
-        p/=fs::path(name).filename();
-        require(fs::is_regular_file(fs::symlink_status(p)),missing);
+        auto p=regular(root,name);
+        require(!p.empty(),missing);
         return p;
     }
     std::istringstream lines(const std::string &name) const {
@@ -37,7 +62,7 @@ struct Source {
         return std::istringstream(std::string(data.begin(),data.end()));
     }
     Image image(const std::string &name,int w=0,int h=0,Point crop={}) {
-        auto p=path(std::string(art)+name+".png");
+        auto p=path(paths.art()+name+".png");
         std::array<uint8_t,24> hdr{};
         std::ifstream f(p,std::ios::binary);
         require(fs::file_size(p)<=32*1024*1024 && f.read((char*)hdr.data(),24) &&
@@ -95,10 +120,10 @@ struct Bank {
         for(int i=first;i<=last;++i) frames.try_emplace(i);
     }
     void load(Source &src,const std::string &name) {
-        auto data=readFile(src.path(raw+("da3/"+name+".MFM")),1024*1024);
+        auto data=readFile(src.path(src.paths.raw()+("da3/"+name+".MFM")),1024*1024);
         std::map<int,Point> rects;
         if(name=="DISCX") {
-            auto input=src.lines("images/ImageResources/docs/monster-render.tsv");
+            auto input=src.lines(src.paths.resources+"docs/monster-render.tsv");
             std::string row;
             while(std::getline(input,row)) if(row.rfind("DISCX\t",0)==0) {
                 std::istringstream line(row);
@@ -138,12 +163,64 @@ struct Attack {
     int first=0;
     std::vector<int> flags;
 };
+struct RunJump {
+    std::vector<int> rise,slide,fall,attackRise;
+};
+struct ExtraMotion {
+    RunJump shortHop,longHop;
+    std::vector<int> shortFrames,airFrames,airFlags,airRise,runFrames,runFlags;
+    bool enabled() const {return !shortFrames.empty();}
+    void load(Source &src,Bank &bank,bool fan) {
+        auto file=src.paths.meta()+"native-run-jump.txt";
+        if(regular(src.root,file).empty())return; // compact 0.5 pack
+        std::string who=fan?"fan":"cpu",row;
+        std::map<std::string,std::string> fields;
+        auto input=src.lines(file);
+        while(std::getline(input,row))if(row.rfind(who+"|",0)==0) {
+            auto bar=row.find('|',4);
+            require(bar!=std::string::npos && fields.emplace(row.substr(4,bar-4),row.substr(bar+1)).second,formatError);
+        }
+        auto loadHop=[&](RunJump &j,std::string id,int size) {
+            j.rise=numbers(fields[id+"Rise"],size,-12,12);
+            j.slide=numbers(fields[id+"Slide"],17,-12,12);
+            j.fall=numbers(fields[id+"Fall"],256,-32768,32767);
+            j.attackRise=numbers(fields[id+"AttackRise"],256,-32768,32767);
+            // Only the first portion of the original 256-word slices is motion.
+            for(int i=0;i<24;++i)require(j.fall[i]<0 && j.fall[i]>=-32,formatError);
+            for(int i=0;i<60;++i)require(std::abs(j.attackRise[i])<=32,formatError);
+        };
+        loadHop(shortHop,"short",31);
+        loadHop(longHop,"long",39);
+        shortFrames=numbers(fields["shortFrames"],31,0,4095);
+        runFrames=numbers(fields["attackFrames"],80,0,4095);
+        runFlags=numbers(fields["attackFlags"],80,0,255);
+        auto air=src.lines(src.paths.meta()+"air-move-attack.txt");
+        while(std::getline(air,row))if(row.rfind(who+"|",0)==0) {
+            auto bar=row.find('|',4);
+            require(bar!=std::string::npos,formatError);
+            airFrames=numbers(row.substr(4,bar-4),32,0,4095);
+            airFlags=numbers(row.substr(bar+1),32,1,3);
+        }
+        auto lift=src.lines(src.paths.meta()+"air-attack-height-deltas.txt");
+        while(std::getline(lift,row))if(row.rfind(who+"=",0)==0)
+            airRise=numbers(row.substr(4),32,-12,12);
+        require(airFrames.size()==32 && airRise.size()==32,formatError);
+        for(auto &seq:{&shortFrames,&airFrames,&runFrames})
+            for(int f:*seq)bank.add(f,f);
+        bank.add(fan?30:62,fan?73:91);
+        bank.add(fan?75:93,fan?118:122); // horizontal and up walking
+        bank.add(fan?120:124,fan?151:146);
+        bank.add(fan?271:266,fan?309:304);
+        bank.add(fan?311:306,fan?327:322);
+    }
+};
 struct Motion {
+    ExtraMotion extra;
     std::vector<int> jump,rise;
     std::vector<Attack> attacks;
     void load(Source &src,Bank &bank,bool fan) {
         std::string row;
-        auto input=src.lines(std::string(meta)+(fan?"fan-motion.txt":"cpu-motion.txt"));
+        auto input=src.lines(src.paths.meta()+(fan?"fan-motion.txt":"cpu-motion.txt"));
         while(std::getline(input,row)) {
             if(row.rfind("jumpFrames=",0)==0)jump=numbers(row.substr(11),32,0,4095);
             if(row.rfind("jumpHeightDeltas=",0)==0)rise=numbers(row.substr(17),32,-12,12);
@@ -157,7 +234,7 @@ struct Motion {
         require(height==0,formatError);
         for(auto f:jump)bank.add(f,f);
         attacks.resize(fan?4:6); // slot zero is an airborne attack
-        auto table=src.lines(std::string(meta)+"training-attack-profiles.txt");
+        auto table=src.lines(src.paths.meta()+"training-attack-profiles.txt");
         while(std::getline(table,row)) {
             std::replace(row.begin(),row.end(),'|',' ');
             std::istringstream line(row);
@@ -172,22 +249,29 @@ struct Motion {
             attacks[i]={first,numbers(flags,n,1,3)};
         }
         for(auto &a:attacks)require(!a.flags.empty(),formatError);
+        extra.load(src,bank,fan);
     }
 };
 struct Pack {
     Image map,sky;
+    std::array<Image,6> stairs;
+    bool extended() const {return moves[0].extra.enabled();}
     Bank cast[5];
     Motion moves[2];
     void load(Source src,Floor &floor) {
-        auto mapData=readFile(src.path(std::string(raw)+"da5/MAP000.DAT"),1024*1024);
+        auto mapData=readFile(src.path(src.paths.raw()+"da5/MAP000.DAT"),1024*1024);
         require(word(mapData,0)==200 && word(mapData,2)==75 && mapData.size()==30004,formatError);
-        floor.load(readFile(src.path(std::string(raw)+"da5/FLOOR0.DAT"),1024*1024));
+        floor.load(readFile(src.path(src.paths.raw()+"da5/FLOOR0.DAT"),1024*1024));
         require(floor.cols==400 && floor.rows==150 && floor.base==300,formatError);
         map=src.image("stage-maps/MAP000",6400,2400);
         sky=src.image("backdrops/masters/ST1BACKA",1312,870);
         cast[0].add(0,60); cast[0].add(62,91);
         cast[1].add(0,28); cast[1].add(30,59);
         for(int i=0;i<2;++i) moves[i].load(src,cast[i],i==1);
+        if(extended()) {
+            for(int i=0;i<6;i++)
+                stairs[i]=src.image("objects/BACKST1/00"+std::to_string(39+i));
+        }
         cast[2].add(0,37);cast[2].add(250,291);cast[2].add(504,518);cast[2].add(550,580);
         for(int i:{3,4}) {
             cast[i].add(0,38);cast[i].add(186,220);cast[i].add(398,414);

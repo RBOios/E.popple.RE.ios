@@ -8,7 +8,7 @@ final class GraphicsFolder {
     private static let key = "EPPort.graphicsFolder.v1"
     private let scoped: Bool
     let url: URL
-    private init(_ selected: URL) {
+    init(_ selected: URL) {
         url = selected
         scoped = selected.startAccessingSecurityScopedResource()
     }
@@ -17,24 +17,14 @@ final class GraphicsFolder {
     static func connect(_ url: URL) throws -> GraphicsFolder {
         let link = GraphicsFolder(url)
         guard link.hasFiles() else {
-            throw Stage.Failure(message: "압축을 푼 뒤 assets와 images가 함께 보이는 HD 폴더를 선택하세요.")
+            throw Stage.Failure(message: "압축을 푼 뒤 HD 팩 폴더 또는 Popple-iOS-Port를 선택하세요.")
         }
         try link.save()
         SessionLog.record("MAP000 HD 폴더 연결")
         return link
     }
     private func hasFiles() -> Bool {
-        for path in ["assets/assets/raw/da5/FLOOR0.DAT", "assets/assets/raw/da3/CPULV1X.MFM",
-                     "images/ImageResources/images/stage-maps/MAP000.png"] {
-            var file = url
-            for part in path.split(separator: "/") {
-                file.appendPathComponent(String(part))
-                guard let attrs = try? file.resourceValues(forKeys: [.isSymbolicLinkKey]),
-                      attrs.isSymbolicLink != true else { return false }
-            }
-            guard FileManager.default.isReadableFile(atPath: file.path) else { return false }
-        }
-        return true
+        ep_stage_has_hd(url.path) == 1
     }
     private func save() throws {
         let data = try url.bookmarkData(options: .minimalBookmark, includingResourceValuesForKeys: nil,
