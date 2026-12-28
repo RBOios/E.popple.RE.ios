@@ -12,14 +12,14 @@ on:
           - macos-15-intel
           - macos-15
   push:
-    branches: [main, master]
+    branches: [port/0.6.2]
 
 permissions:
   contents: read
 
 jobs:
   ios:
-    runs-on: ${{ inputs.macos_runner == 'macos-15' && 'macos-15' || 'macos-15-intel' }}
+    runs-on: macos-15-intel
     timeout-minutes: 25
     steps:
       - name: Check out project
@@ -51,3 +51,47 @@ jobs:
           if-no-files-found: error
           retention-days: 14
           compression-level: 0
+
+  previous-builds:
+    name: Keep the verified 0.6.2 build
+    needs: ios
+    if: github.event_name == 'push' && github.ref == 'refs/heads/port/0.6.2' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      actions: write
+    steps:
+      - name: Check the replacement IPA and retire only the identified prior runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo="repos/RBOios/E.popple.RE.ios/actions/runs"
+          test "$GITHUB_REPOSITORY" = 'RBOios/E.popple.RE.ios'
+          test "$(gh api "$repo/$GITHUB_RUN_ID/artifacts" --jq '[.artifacts[] | select(.name == "EPPort-unsigned" and .expired == false and .size_in_bytes > 0)] | length')" = 1
+          # This earlier attempt was queued on a different runner.
+          state() {
+            gh api "$repo" --jq '.workflow_runs[] | select(.id == 52286335617 and .workflow_id == 470388195 and .run_number == 12 and .head_sha == "03dd38112141d4082e10f37e38b32c9eeace41f9") | .status'
+          }
+          prior="$(state)"
+          if [[ "$prior" == queued || "$prior" == in_progress ]]; then
+            gh api --method POST "$repo/52286335617/cancel" || test "$(state)" = completed
+            for attempt in {1..35}; do
+              prior="$(state)"
+              [[ "$prior" == completed || -z "$prior" ]] && break
+              sleep 3
+            done
+          fi
+          if [[ "$prior" == completed ]]; then
+            gh api --method DELETE "$repo/52286335617"
+          fi
+          if [[ "$(gh api "$repo" --jq '[.workflow_runs[] | select(.id == 52287381391 and .workflow_id == 470388195 and .run_number == 13 and .head_sha == "f0117b7f41588eda8403d67257c12aef1480fdd8" and .status == "completed")] | length')" == 1 ]]; then
+            gh api --method DELETE "$repo/52287381391"
+          fi
+          if [[ "$(gh api "$repo" --jq '[.workflow_runs[] | select(.id == 52246456549 and .workflow_id == 470388195 and .run_number == 11 and .head_sha == "3e0dccbb60a9d6a1eca5832867f7937c9d6ecb2f" and .status == "completed")] | length')" == 1 ]]; then
+            gh api --method DELETE "$repo/52246456549"
+          fi
+          if [[ "$(gh api "$repo" --jq '[.workflow_runs[] | select(.id == 52243764565 and .workflow_id == 470388195 and .run_number == 10 and .head_sha == "0b7e36477d26fcfef0c67e782be4633be7ca675b" and .status == "completed")] | length')" == 1 ]]; then
+            gh api --method DELETE "$repo/52243764565"
+          fi
