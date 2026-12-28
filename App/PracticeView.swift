@@ -611,7 +611,7 @@ struct PracticeView: View {
     @ViewBuilder
     private func actions(_ layout: PlayLayout) -> some View {
         if let pad = layout.diamond {
-            let radius = pad.radiusFromCenter
+            let radius: CGFloat = pad.radiusFromCenter
             ZStack {
                 action(.b, "교대", .pink, pad.diameter).offset(y: -radius)
                 runButton(pad).offset(x: -radius)
@@ -621,7 +621,7 @@ struct PracticeView: View {
             .frame(width: pad.side, height: pad.side)
         } else {
             let size = layout.stick
-            let d = max(44, size * 0.46)
+            let d: CGFloat = max(44, size * 0.46)
             ZStack {
                 action(.x, "공격", .mint, d, halo: 0).offset(x: -size*0.25)
                 action(.a, "점프", amber, d, halo: 0).offset(x: size*0.24, y: size*0.245)
