@@ -12,13 +12,18 @@ struct TouchRunTest {
                 let pad = layout.diamond!
                 precondition(pad.target >= 44 && pad.radiusFromCenter * CGFloat(2).squareRoot() > pad.target)
                 precondition(layout.sceneWidth >= 220)
-                let sceneHeight = layout.sceneWidth / layout.ratio
+                let sceneHeight: CGFloat = layout.sceneWidth / layout.ratio
                 if layout.side {
-                    precondition(layout.stick + layout.sceneWidth + pad.side + 8 <= size.width)
-                    precondition(max(sceneHeight, pad.side) + 46 <= size.height)
+                    let totalWidth: CGFloat = layout.stick + layout.sceneWidth + pad.side + CGFloat(8)
+                    let totalHeight: CGFloat = max(sceneHeight, pad.side) + CGFloat(46)
+                    precondition(totalWidth <= size.width)
+                    precondition(totalHeight <= size.height)
                 } else {
-                    precondition(layout.stick + pad.side + 28 <= size.width)
-                    precondition(sceneHeight + max(pad.side, layout.stick) + 68 <= size.height)
+                    let totalWidth: CGFloat = layout.stick + pad.side + CGFloat(28)
+                    let controlsHeight: CGFloat = max(pad.side, layout.stick)
+                    let totalHeight: CGFloat = sceneHeight + controlsHeight + CGFloat(68)
+                    precondition(totalWidth <= size.width)
+                    precondition(totalHeight <= size.height)
                 }
                 precondition(PlayLayout(size: size, stage: true, canRun: false).diamond == nil)
                 precondition(PlayLayout(size: size, stage: false, canRun: false).diamond == nil)
