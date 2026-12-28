@@ -1,6 +1,30 @@
+import Foundation
+
 @main
 struct TouchRunTest {
     static func main() {
+        let screens: [(CGFloat, CGFloat)] = [(320, 568), (360, 740), (375, 667), (390, 844),
+                       (430, 932), (768, 1024), (744, 1133), (834, 1194), (1024, 1366)]
+        for (w, h) in screens {
+            for size in [CGSize(width: w, height: h), CGSize(width: h, height: w),
+                         CGSize(width: h - 100, height: w - 28)] {
+                let layout = PlayLayout(size: size, stage: true, canRun: true)
+                let pad = layout.diamond!
+                precondition(pad.target >= 44 && pad.radiusFromCenter * CGFloat(2).squareRoot() > pad.target)
+                precondition(layout.sceneWidth >= 220)
+                let sceneHeight = layout.sceneWidth / layout.ratio
+                if layout.side {
+                    precondition(layout.stick + layout.sceneWidth + pad.side + 8 <= size.width)
+                    precondition(max(sceneHeight, pad.side) + 46 <= size.height)
+                } else {
+                    precondition(layout.stick + pad.side + 28 <= size.width)
+                    precondition(sceneHeight + max(pad.side, layout.stick) + 68 <= size.height)
+                }
+                precondition(PlayLayout(size: size, stage: true, canRun: false).diamond == nil)
+                precondition(PlayLayout(size: size, stage: false, canRun: false).diamond == nil)
+            }
+        }
+        print("Diamond layout passed for 27 screen sizes and safe areas")
         for dir in [-1, 1] {
             var stick = TouchRun()
             precondition(!stick.enabled && !stick.moving && !stick.requestsRun)

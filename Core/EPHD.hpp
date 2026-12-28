@@ -272,7 +272,7 @@ struct Pack {
             for(int i=0;i<6;i++)
                 stairs[i]=src.image("objects/BACKST1/00"+std::to_string(39+i));
         }
-        cast[2].add(0,37);cast[2].add(250,291);cast[2].add(504,518);cast[2].add(550,580);
+        cast[2].add(0,extended()?63:37);cast[2].add(250,291);cast[2].add(504,518);cast[2].add(550,580);
         for(int i:{3,4}) {
             cast[i].add(0,38);cast[i].add(186,220);cast[i].add(398,414);
         }

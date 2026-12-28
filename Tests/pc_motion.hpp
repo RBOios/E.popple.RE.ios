@@ -117,7 +117,7 @@ static void checkRoute(Game &game,const char *root) {
     }
     assert(game.view.pcMotion);
     const std::pair<int,unsigned> route[]={
-        {100,EP_RIGHT},{1,EP_RIGHT|EP_JUMP},{42,EP_RIGHT},{62,EP_HIT},{90,EP_RIGHT},{100,EP_HIT},
+        {100,EP_RIGHT},{1,EP_RIGHT|EP_JUMP},{42,EP_RIGHT},{62,EP_HIT},{90,EP_RIGHT},{130,EP_HIT},
         {255,EP_RIGHT},{1,EP_RIGHT|EP_JUMP},{96,EP_RIGHT},{120,EP_HIT},{1000,EP_RIGHT},
         {2,0},{4,EP_RIGHT},{3,0},{30,EP_RIGHT},{1,EP_RIGHT|EP_JUMP},{134,EP_RIGHT},
         {60,EP_UP},{1,EP_UP|EP_JUMP},{47,EP_UP},{1,EP_UP|EP_JUMP},{60,EP_UP},{224,EP_HIT},
@@ -131,6 +131,7 @@ static void checkRoute(Game &game,const char *root) {
         for(auto [n,keys]:route)for(int i=0;i<n;++i){
             game.tick(keys);
             assert(game.pack->cast[swap].frames.count(game.heroFrame()));
+            for(auto &e:game.units)if(e.type==Kind::Disc)assert(game.pack->cast[2].frames.count(e.disc.frame));
         }
         assert(game.view.complete==1 && game.view.remaining==0 && game.view.hero.hp>0);
         std::cout<<"MAP000 HD "<<(swap?"Max":"Min")<<" gate at "<<game.view.tick<<" ticks, hp "<<game.view.hero.hp<<std::endl;

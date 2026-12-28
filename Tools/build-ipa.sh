@@ -9,7 +9,7 @@ mkdir -p "$out"
 xcrun --sdk macosx swiftc -swift-version 5 -parse-as-library \
   App/SessionLog.swift Tests/SessionLogTest.swift -o "$out/test-session-log"
 "$out/test-session-log"
-xcrun --sdk macosx swiftc -swift-version 5 -parse-as-library App/TouchRun.swift Tests/TouchRunTest.swift -o "$out/test-touch-run"
+xcrun --sdk macosx swiftc -swift-version 5 -parse-as-library App/TouchRun.swift App/ActionDiamond.swift Tests/TouchRunTest.swift -o "$out/test-touch-run"
 "$out/test-touch-run"
 rm -rf "$stage" "$app"
 rm -f "$out/EPPort-unsigned.ipa"

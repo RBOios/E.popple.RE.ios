@@ -1,6 +1,7 @@
 #include "EPStage.h"
 #include "EPMap.hpp"
 #include "EPControl.hpp"
+#include "EPDisc.hpp"
 #include "EPPixels.hpp"
 #include "EPFilm.h"
 #include <cstdio>
@@ -57,6 +58,7 @@ struct Unit {
     int x,y,hp,started;
     int face=-1, flash=0, warning=0, cooldown=0, stun=0;
     int hitBy=-1;
+    DiscMotion disc{};
 };
 struct Game {
     Layout layout;
@@ -173,6 +175,10 @@ struct Game {
             if(foe(p.type))++view.enemies;
             int hp=p.type==Kind::Stander?6:p.type==Kind::Trans?4:p.type==Kind::Disc?3:2;
             units.push_back({p.type,p.at.x,p.at.y,hp,hp});
+            if(detailed() && p.type==Kind::Disc && p.at.x==1516) {
+                units.back().disc.speedX=80;
+                units.back().disc.speedY=60;
+            }
         }
         sync();
     }
@@ -317,6 +323,17 @@ struct Game {
             if(pass(h.x,nextY,h))h.y=nextY;
             h.walk=(dx || dy)?(h.walk+1)%24:0;
         }
+        auto receiveHit=[&](int direction) {
+            h.hp=std::max(0,h.hp-1);
+            damageTimer=8; h.hurt=64;
+            ev|=EP_STAGE_DAMAGE;
+            int x=h.x+direction*8;
+            if(detailed() && motion.air<0) {
+                control.interrupt(h);
+                control.move(h,terrain(limit),direction*8*256,0);
+                motion.ground=control.ground;
+            } else if(x<=limit && motion.air<0 && pass(x,h.y,h)) h.x=x;
+        };
         view.phase=0;
         bool engaged=false;
         for(auto &e:units) {
@@ -326,11 +343,7 @@ struct Game {
             if(!e.hp)continue;
             if(!detailed() && e.type==Kind::Belt && !h.z && h.y>=e.y && h.y<=e.y+43 && h.x>=e.x-40 && h.x<=e.x) {
                 int x=h.x+(e.x<1900?1:-1);
-                if(detailed() && motion.air<0) {
-                        control.interrupt(h);
-                        control.move(h,terrain(limit),e.face*8*256,0);
-                        motion.ground=control.ground;
-                    } else if(x<=limit && motion.air<0 && pass(x,h.y,h)) h.x=x;
+                if(x<=limit && motion.air<0 && pass(x,h.y,h)) h.x=x;
             }
             if(!foe(e.type) && e.type!=Kind::Capacitor) continue;
             int diff=e.x-h.x,depth=e.y-h.y;
@@ -352,7 +365,18 @@ struct Game {
                     else h.hp=std::min(8,h.hp+2);
                     continue;
                 }
-                if(foe(e.type) && foeStep(e,e.x+h.face*7,e.y))e.x=std::clamp(e.x+h.face*7,layout.view.x+18,layout.width-20);
+                if(detailed() && e.type==Kind::Disc) {
+                    e.face=-h.face;
+                    e.disc.struck();
+                    e.stun=28;
+                } else if(foe(e.type) && foeStep(e,e.x+h.face*7,e.y))e.x=std::clamp(e.x+h.face*7,layout.view.x+18,layout.width-20);
+            }
+            if(detailed() && e.type==Kind::Disc) {
+                if(std::abs(diff)<=178 && std::abs(depth)<=78)engaged=true;
+                if(e.disc.step(e.x,e.y,e.face,floor,layout,pack->cast[2],h,control.ground))
+                    receiveHit(e.face);
+                e.warning=e.disc.warning()?1:0;
+                continue;
             }
             if(!foe(e.type) || std::abs(diff)>178) continue;
             if(pack && (std::abs(depth)>78 || std::abs(motion.ground-floor.heightAt(e.x,e.y,layout))>54))continue;
@@ -375,15 +399,7 @@ struct Game {
             } else if(!--e.warning) {
                 e.cooldown=54;
                 if(!h.hurt && (detailed()?std::abs(control.ground+h.z-floor.heightAt(e.x,e.y,layout))<14:h.z<14) && std::abs(diff)<=reach+6 && std::abs(depth)<20) {
-                    h.hp=std::max(0,h.hp-1);
-                    damageTimer=8; h.hurt=64;
-                    ev|=EP_STAGE_DAMAGE;
-                    int x=h.x+e.face*8;
-                    if(detailed() && motion.air<0) {
-                        control.interrupt(h);
-                        control.move(h,terrain(limit),e.face*8*256,0);
-                        motion.ground=control.ground;
-                    } else if(x<=limit && motion.air<0 && pass(x,h.y,h)) h.x=x;
+                    receiveHit(e.face);
                 }
             }
         }
@@ -499,8 +515,9 @@ struct HDView:PixelCanvas {
             int x=2*(e.x-cx),y=2*(g.project(e.x,e.y)-cy);
             const bool disc=e.type==Kind::Disc;
             int frame=disc?(std::abs(h.x-e.x)<178?t%38:550+t%31):t%39;
-            if(e.warning)frame=disc?250+(28-e.warning):186+(28-e.warning);
-            if(e.stun)frame=disc?504+std::min(14,17-e.stun):398+17-e.stun;
+            if(disc && pack.extended())frame=e.disc.frame;
+            else if(e.warning)frame=disc?250+(28-e.warning):186+(28-e.warning);
+            else if(e.stun)frame=disc?504+std::min(14,17-e.stun):398+17-e.stun;
             actor(disc?2:e.type==Kind::Trans?3:4,frame,x,y,e.face,e.flash>6);
             if(e.hp<e.started || e.warning) {
                 box(x-19,y-103,38,6,ink);

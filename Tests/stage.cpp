@@ -117,9 +117,11 @@ static void checkHD() {
     std::puts("HD frame bounds, mirror, attack, jump, recovery and retry OK");
 }
 #include "pc_motion.hpp"
+#include "disc.hpp"
 int main(int argc,char **argv) {
     checkHD();
     checkControl();
+    checkDiscs();
     checkTerrain();
     char message[200]={};
     assert(!ep_stage_open("",message,sizeof message) && message[0]);
