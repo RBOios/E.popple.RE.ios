@@ -12,7 +12,7 @@ on:
           - macos-15-intel
           - macos-15
   push:
-    branches: [main, master]
+    branches: [port/0.6.1]
 
 permissions:
   contents: read
@@ -51,3 +51,26 @@ jobs:
           if-no-files-found: error
           retention-days: 14
           compression-level: 0
+
+  previous-build:
+    name: Retire build 9 only after a verified replacement
+    needs: ios
+    if: github.event_name == 'push' && github.ref == 'refs/heads/port/0.6.1' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      actions: write
+    steps:
+      - name: Check the replacement IPA and retire the prior build once
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo="repos/RBOios/E.popple.RE.ios/actions/runs"
+          test "$GITHUB_REPOSITORY" = 'RBOios/E.popple.RE.ios'
+          test "$GITHUB_RUN_ID" != 52241028836
+          test "$(gh api "$repo/$GITHUB_RUN_ID/artifacts" --jq '[.artifacts[] | select(.name == "EPPort-unsigned" and .expired == false and .size_in_bytes > 0)] | length')" = 1
+          if [[ "$(gh api "$repo" --jq '[.workflow_runs[] | select(.id == 52241028836 and .workflow_id == 470388195 and .run_number == 9 and .head_sha == "23618de3c8111bc6231620916d22479f8351d054" and .status == "completed")] | length')" == 1 ]]; then
+            gh api --method DELETE "$repo/52241028836"
+          fi
