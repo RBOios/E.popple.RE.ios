@@ -35,11 +35,44 @@ inline Bytes readFile(const fs::path &path,size_t limit) {
 struct Point { int x=0,y=0; };
 enum class Kind { Disc, Trans, Stander, Capacitor, Belt, Scrap, Gate };
 struct Placement { Kind type; Point at; };
+struct EnemyStep {
+    int frame,advance;
+    bool live;
+};
+struct GroundPatterns {
+    std::array<EnemyStep,42> trans{};
+    std::array<EnemyStep,16> stander{};
+    std::array<int,23> transHurt{};
+    std::array<int,30> standerHurt{};
+    void load(const Bytes &b,size_t data) {
+        // Tables referenced by Trans1.process and Stander1.process in the
+        // verified MAP000 build. Never interpret a motion byte as code.
+        auto live=[](int flags){require(flags==1 || flags==3);return flags==3;};
+        for(size_t i=0;i<trans.size();++i) {
+            int frame=b.at(data+0x1c1c+i),advance=b.at(data+0x1c74+i);
+            require(frame>=64 && frame<=89 && advance<=1);
+            trans[i]={frame,advance,live(b.at(data+0x1c48+i))};
+        }
+        for(size_t i=0;i<stander.size();++i)
+            stander[i]={int(i),0,live(b.at(data+0x14b8+i))};
+        for(size_t i=0;i<transHurt.size();++i) {
+            int n=b.at(data+0x1cc8+i);
+            require(n>=112 && n<=123);
+            transHurt[i]=n;
+        }
+        for(size_t i=0;i<standerHurt.size();++i) {
+            int n=word(b,data+0x1570+2*i);
+            require(n>=75 && n<=88);
+            standerHurt[i]=n;
+        }
+    }
+};
 struct Layout {
     Point min, max, view, back, gate;
     std::vector<Placement> placed;
     std::array<uint8_t,128> slopes{};
     int width=3200, height=1200; // Fallback bounds for the playable corridor.
+    GroundPatterns patterns{};
 };
 
 // Only called after matching the supplied retail build. Read two LE objects
@@ -81,6 +114,7 @@ struct Retail {
     }
     Layout load() const {
         Layout layout;
+        layout.patterns.load(bytes,data);
         size_t init=code+symbol("initViewPlayerStage0");
         auto number=[&](size_t at,uint8_t op) {
             require(bytes.at(at)==op);

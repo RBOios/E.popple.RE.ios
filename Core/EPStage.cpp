@@ -2,6 +2,7 @@
 #include "EPMap.hpp"
 #include "EPControl.hpp"
 #include "EPDisc.hpp"
+#include "EPGuard.hpp"
 #include "EPPixels.hpp"
 #include "EPFilm.h"
 #include <cstdio>
@@ -59,6 +60,7 @@ struct Unit {
     int face=-1, flash=0, warning=0, cooldown=0, stun=0;
     int hitBy=-1;
     DiscMotion disc{};
+    GuardMotion guard{};
 };
 struct Game {
     Layout layout;
@@ -67,6 +69,9 @@ struct Game {
     std::unique_ptr<hd::Pack> pack;
     Control control;
     bool detailed() const {return pack && pack->extended();}
+    bool guardArt(Kind k) const {
+        return pack && pack->stageEnemies && (k==Kind::Trans || k==Kind::Stander);
+    }
     Control::Terrain terrain(int limit) const {return {floor,layout,limit};}
     struct MotionState {
         int air=-1,ground=300,jumpScale=1,chain=0,attack=0,window=0;
@@ -175,6 +180,7 @@ struct Game {
             if(foe(p.type))++view.enemies;
             int hp=p.type==Kind::Stander?6:p.type==Kind::Trans?4:p.type==Kind::Disc?3:2;
             units.push_back({p.type,p.at.x,p.at.y,hp,hp});
+            if(guardArt(p.type))units.back().guard.configure(p.type,p.at.x);
             if(detailed() && p.type==Kind::Disc && p.at.x==1516) {
                 units.back().disc.speedX=80;
                 units.back().disc.speedY=60;
@@ -187,6 +193,7 @@ struct Game {
         view.backX=camera.backX;view.backY=camera.backY;
         view.remaining=view.enemies-view.defeated;
         view.pcMotion=detailed();
+        view.stageEnemies=pack && pack->stageEnemies;
         view.running=control.running();
         view.longJumpReady=control.longJumpReady();
         view.hop=control.state==Control::Action::Hop?(control.longHop?2:1):0;
@@ -222,8 +229,9 @@ struct Game {
         const int end=start+h.face*(second?(h.heavy?25:36):18);
         const int top=h.y+int(int8_t(part.y))-control.ground-h.z;
         const int bottom=e.y-floor.heightAt(e.x,e.y,layout);
-        const int width=prop?30:disc?11:16,height=prop?51:disc?39:48;
-        if(prop?(depth<=-8 || depth>=18):std::abs(depth)>=(disc?16:20))return false;
+        const bool guard=guardArt(e.type),stand=guard && e.type==Kind::Stander;
+        const int width=prop?30:disc?11:stand?12:16,height=prop?51:disc?39:stand?38:guard?34:48;
+        if(prop?(depth<=-8 || depth>=18):std::abs(depth)>=(stand?13:(disc || guard)?16:20))return false;
         return top<bottom && top+(second && h.heavy?22:24)>bottom-height &&
                (std::abs(start-e.x)<width || std::abs(end-e.x)<width);
     }
@@ -369,6 +377,9 @@ struct Game {
                     e.face=-h.face;
                     e.disc.struck();
                     e.stun=28;
+                } else if(guardArt(e.type)) {
+                    e.face=-h.face;
+                    e.guard.enter(GuardMotion::State::Recoil);
                 } else if(foe(e.type) && foeStep(e,e.x+h.face*7,e.y))e.x=std::clamp(e.x+h.face*7,layout.view.x+18,layout.width-20);
             }
             if(detailed() && e.type==Kind::Disc) {
@@ -376,6 +387,22 @@ struct Game {
                 if(e.disc.step(e.x,e.y,e.face,floor,layout,pack->cast[2],h,control.ground))
                     receiveHit(e.face);
                 e.warning=e.disc.warning()?1:0;
+                continue;
+            }
+            if(guardArt(e.type)) {
+                bool nearby=std::abs(diff)<=178 && std::abs(depth)<=78 &&
+                            std::abs(control.ground-floor.heightAt(e.x,e.y,layout))<=54;
+                engaged|=nearby;
+                bool blocked=false;
+                for(const auto &other:units) {
+                    if(!other.hp || !foe(other.type) || std::abs(other.y-e.y)>=24)continue;
+                    int gap=(e.x-other.x)*sign(diff);
+                    if(gap>0 && gap<33 && std::abs(floor.heightAt(e.x,e.y,layout)-
+                                                    floor.heightAt(other.x,other.y,layout))<=6)blocked=true;
+                }
+                if(e.guard.step(e.x,e.y,e.face,floor,layout,pack->cast[e.guard.stander?4:3],
+                                h,control.ground,nearby,blocked))receiveHit(e.face);
+                e.warning=e.guard.warning;
                 continue;
             }
             if(!foe(e.type) || std::abs(diff)>178) continue;
@@ -516,6 +543,7 @@ struct HDView:PixelCanvas {
             const bool disc=e.type==Kind::Disc;
             int frame=disc?(std::abs(h.x-e.x)<178?t%38:550+t%31):t%39;
             if(disc && pack.extended())frame=e.disc.frame;
+            else if(g.guardArt(e.type))frame=e.guard.frame;
             else if(e.warning)frame=disc?250+(28-e.warning):186+(28-e.warning);
             else if(e.stun)frame=disc?504+std::min(14,17-e.stun):398+17-e.stun;
             actor(disc?2:e.type==Kind::Trans?3:4,frame,x,y,e.face,e.flash>6);

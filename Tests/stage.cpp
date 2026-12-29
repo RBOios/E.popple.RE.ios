@@ -118,10 +118,12 @@ static void checkHD() {
 }
 #include "pc_motion.hpp"
 #include "disc.hpp"
+#include "guards.hpp"
 int main(int argc,char **argv) {
     checkHD();
     checkControl();
     checkDiscs();
+    checkGuards();
     checkTerrain();
     char message[200]={};
     assert(!ep_stage_open("",message,sizeof message) && message[0]);

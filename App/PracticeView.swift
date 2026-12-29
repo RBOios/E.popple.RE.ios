@@ -93,9 +93,11 @@ private final class PracticeSession: ObservableObject {
                 case .success(let stage):
                     self.stage = stage
                     let map = ep_stage_state(stage.engine)
+                    self.state = map
                     self.stagePixels = [UInt8](repeating: 0, count: stage.width * stage.height * 4)
                     let background = stage.hd ? "HD" : (stage.background == nil ? "기본" : "PNG")
                     if map.pcMotion != 0 { SessionLog.record("MAP000 · PC 이동표 적용 · 달리기 및 공중 공격") }
+                    if map.stageEnemies != 0 { SessionLog.record("MAP000 · 첫 맵 적 3종 적용 · Disc1 / Trans1 / Stander1") }
                     SessionLog.record("MAP000 준비 완료 · \(map.mapWidth)×\(map.mapHeight) · 배경 \(background) · 지형 \(map.hasFloor) · 적 \(map.enemies)")
                 case .failure(let error):
                     self.loadingError = error.localizedDescription
@@ -445,8 +447,7 @@ struct PracticeView: View {
                         Text(session.notice.isEmpty ? padHint : session.notice)
                             .foregroundStyle(session.notice.isEmpty ? Color.secondary : amber)
                             .font(.footnote).fixedSize(horizontal: false, vertical: true)
-                        Text(graphics == nil ? "기본 화면입니다. 홈에서 HD 폴더를 연결할 수 있습니다." :
-                             "MAP000 HD · 방향을 누른 채 A로 발판을 건너세요. 전투와 착지 판정은 시험용입니다.")
+                        Text(graphicsHint)
                             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                     .padding(size.height<450 ? 12 : 22)
@@ -550,6 +551,13 @@ struct PracticeView: View {
             Text("\(session.state.defeated) / \(session.state.enemies)").monospacedDigit()
         }
     }
+    private var graphicsHint: String {
+        if graphics == nil { return "기본 화면입니다. 홈에서 HD 폴더를 연결할 수 있습니다." }
+        if !session.ready { return "MAP000 HD 그래픽을 준비하고 있습니다." }
+        if session.stage == nil { return "홈에서 HD 폴더를 확인하세요." }
+        if session.state.stageEnemies != 0 { return "MAP000 HD · 첫 맵 적 3종 적용 · 느낌표가 뜨면 위아래로 피하세요." }
+        return "MAP000 HD · 첫 맵 적 3종을 적용하려면 홈에서 0.6.3 HD 폴더를 선택하세요."
+    }
     private var jumpReady: Bool { session.supportsRun && session.state.longJumpReady != 0 }
     private var hint: String {
         if !session.inStage {
@@ -568,7 +576,7 @@ struct PracticeView: View {
                 if hero.x >= 2270 && hero.x < 2664 {
                     return session.touchRun.enabled ? "→ 유지  ·  준비 완료가 뜨면 끝에서 A" : "파란 달리기 버튼 → 방향 유지  ·  끝에서 A"
                 }
-                if hero.x < 1288 { return "발판 끝에서 → + A  ·  달리기는 → 두 번" }
+                if hero.x < 1288 { return "발판 끝에서 → + A  ·  파란 버튼으로 달리기" }
                 if session.state.phase == 2 && hero.y >= 992 { return "가운데 높은 단을 밟고 ↑ + A" }
             }
             if hero.x >= 2664 && hero.y >= 1088 { return "위쪽으로 이동하며 A로 올라가기" }

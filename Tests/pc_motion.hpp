@@ -116,6 +116,13 @@ static void checkRoute(Game &game,const char *root) {
         std::abort();
     }
     assert(game.view.pcMotion);
+    assert(bool(game.view.stageEnemies)==game.pack->stageEnemies);
+    if(game.view.stageEnemies) {
+        const auto &p=game.layout.patterns;
+        for(int i=0;i<42;++i)assert(p.trans[i].live==(i>=15 && i<=25));
+        for(int i=0;i<16;++i)assert(p.stander[i].live==(i>=2 && i<=7));
+        assert(game.pack->cast[3].images.size()==44 && game.pack->cast[4].images.size()==49);
+    }
     const std::pair<int,unsigned> route[]={
         {100,EP_RIGHT},{1,EP_RIGHT|EP_JUMP},{42,EP_RIGHT},{62,EP_HIT},{90,EP_RIGHT},{130,EP_HIT},
         {255,EP_RIGHT},{1,EP_RIGHT|EP_JUMP},{96,EP_RIGHT},{120,EP_HIT},{1000,EP_RIGHT},
@@ -131,7 +138,10 @@ static void checkRoute(Game &game,const char *root) {
         for(auto [n,keys]:route)for(int i=0;i<n;++i){
             game.tick(keys);
             assert(game.pack->cast[swap].frames.count(game.heroFrame()));
-            for(auto &e:game.units)if(e.type==Kind::Disc)assert(game.pack->cast[2].frames.count(e.disc.frame));
+            for(auto &e:game.units) {
+                if(e.type==Kind::Disc)assert(game.pack->cast[2].frames.count(e.disc.frame));
+                if(game.guardArt(e.type))assert(game.pack->cast[e.guard.stander?4:3].frames.count(e.guard.frame));
+            }
         }
         assert(game.view.complete==1 && game.view.remaining==0 && game.view.hero.hp>0);
         std::cout<<"MAP000 HD "<<(swap?"Max":"Min")<<" gate at "<<game.view.tick<<" ticks, hp "<<game.view.hero.hp<<std::endl;

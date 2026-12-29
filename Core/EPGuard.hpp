@@ -1,0 +1,96 @@
+#pragma once
+#include "EPHD.hpp"
+#include <cmath>
+
+namespace ep {
+// MAP000 Trans1 and Stander1. Timelines are supplied by the retail layout.
+// Target selection, ledge avoidance and the Stander wind-up are iOS assists.
+struct GuardMotion {
+    enum class State { Idle, Chase, Windup, Attack, Recoil };
+    State state=State::Idle;
+    int age=0,frame=539,rx=0,ry=0,stop=0;
+    int speedX=160,speedY=96;
+    bool stander=false,connected=false,warning=false;
+
+    void configure(Kind type,int spawnX) {
+        stander=type==Kind::Stander;
+        if(stander) {frame=314;speedY=64;}
+        else if(spawnX==2844) {speedX=128;speedY=64;}
+    }
+    void enter(State next) {
+        state=next;
+        age=stop=0;
+        warning=connected=false;
+    }
+    bool contact(const hd::Frame &parts,int x,int y,int z,int face,
+                 const EPStagePlayer &h,int base) const {
+        if(parts.empty() || h.hurt || std::abs(y-h.y)>=(stander?13:16))return false;
+        const auto &hand=parts.back();
+        const int start=x+face*(int(int8_t(hand.x))-4);
+        const int end=start+face*(stander?10:14);
+        const int top=y-z+int(int8_t(hand.y)),bottom=h.y-base-h.z;
+        return top<bottom && top+(stander?10:12)>bottom-42 &&
+               (std::abs(start-h.x)<12 || std::abs(end-h.x)<12);
+    }
+    // Commit axes separately so a guard can walk along a step without
+    // climbing a wall. Keep fractions on the axis that was not blocked.
+    void move(int &x,int &y,int vx,int vy,const Floor &floor,const Layout &map) {
+        auto can=[&](int nx,int ny) {
+            if(nx<map.view.x+8 || nx>=map.width-8 || ny<0 || ny>map.height-10)return false;
+            int z=floor.heightAt(nx,ny,map);
+            return z>=250 && z<800 && std::abs(z-floor.heightAt(x,y,map))<=6;
+        };
+        int fx=x*256+rx+vx,fy=y*256+ry+vy;
+        if(vx && can(fx/256,y)){x=fx/256;rx=fx%256;}
+        if(vy && can(x,fy/256)){y=fy/256;ry=fy%256;}
+    }
+    bool step(int &x,int &y,int &face,const Floor &floor,const Layout &map,
+              const hd::Bank &art,const EPStagePlayer &hero,int ground,bool nearby,bool blocked) {
+        const auto &p=map.patterns;
+        int dx=hero.x-x,dy=hero.y-y;
+        if(state==State::Recoil) {
+            frame=stander?p.standerHurt[age]:p.transHurt[age];
+            if(stander)move(x,y,-face*32,0,floor,map);
+            if(++age==int(stander?p.standerHurt.size():p.transHurt.size()))enter(State::Idle);
+            return false;
+        }
+        if(state==State::Windup) {
+            frame=314+age;
+            if(++age==12) {enter(State::Attack);warning=true;}
+            return false;
+        }
+        if(state==State::Attack) {
+            if(stop) {--stop;return false;}
+            auto s=stander?p.stander[age]:p.trans[age];
+            frame=s.frame;
+            if(s.live)warning=false;
+            bool hit=s.live && !connected && contact(art.frames.at(frame),x,y,
+                     floor.heightAt(x,y,map),face,hero,ground);
+            if(hit){connected=true;stop=stander?4:14;}
+            move(x,y,face*s.advance*256,0,floor,map);
+            if(++age==int(stander?p.stander.size():p.trans.size()))enter(State::Idle);
+            return hit;
+        }
+        if(!nearby) {
+            if(state!=State::Idle)enter(State::Idle);
+            frame=stander?314+age:539+age;
+            age=(age+1)%(stander?26:63);
+            return false;
+        }
+        if(dx)face=dx>0?1:-1;
+        if(std::abs(dx)<=40 && std::abs(dy)<(stander?5:4) &&
+           std::abs(floor.heightAt(x,y,map)-ground)<=6) {
+            enter(stander?State::Windup:State::Attack);
+            warning=true;
+            return false;
+        }
+        if(state!=State::Chase)enter(State::Chase);
+        frame=stander?16+age:(48+age)%64;
+        age=(age+1)%(stander?38:64);
+        int vx=!blocked && std::abs(dx)>40?face*speedX:0;
+        int vy=dy>0?speedY:dy<0?-speedY:0;
+        move(x,y,vx,vy,floor,map);
+        return false;
+    }
+};
+}

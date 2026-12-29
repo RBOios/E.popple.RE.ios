@@ -44,6 +44,40 @@ inline Paths identify(const fs::path &root) {
 struct Image {
     int w=0,h=0;
     Bytes pixels;
+    struct Rect {int x,y,right,bottom;};
+    Rect bounds() const {
+        Rect r{w,h,0,0};
+        for(int y=0;y<h;++y)for(int x=0;x<w;++x) {
+            if(!pixels[4*(y*w+x)+3])continue;
+            r.x=std::min(r.x,x);r.y=std::min(r.y,y);
+            r.right=std::max(r.right,x+1);r.bottom=y+1;
+        }
+        return r;
+    }
+    // The PC's legacy-alpha-fit parts have independent transparent margins
+    // in the HD canvas and in the original sprite. Preserve the latter so
+    // their visible pixels stay registered to the MFM origin when flipped.
+    void fit(const Image &mask,const Image &canvas) {
+        auto a=canvas.bounds(),b=mask.bounds();
+        if(!b.right)return;
+        require(a.right>0 && w==2*mask.w && h==2*mask.h,formatError);
+        int tw=2*(b.right-b.x),th=2*(b.bottom-b.y);
+        auto edge=[](int lo,int hi,int i,int n){return lo+(hi-lo)*i/n;};
+        for(int y=0;y<th;++y) {
+            int y0=edge(a.y,a.bottom,y,th),y1=std::max(y0+1,edge(a.y,a.bottom,y+1,th));
+            for(int x=0;x<tw;++x) {
+                int x0=edge(a.x,a.right,x,tw),x1=std::max(x0+1,edge(a.x,a.right,x+1,tw));
+                int count=(x1-x0)*(y1-y0);
+                int sums[4]={};
+                for(int j=y0;j<y1;++j)for(int i=x0;i<x1;++i) {
+                    auto p=&canvas.pixels[4*(j*canvas.w+i)];
+                    for(int k=0;k<4;++k)sums[k]+=p[k];
+                }
+                auto dst=&pixels[4*((y+b.y*2)*w+x+b.x*2)];
+                for(int k=0;k<4;++k)dst[k]=uint8_t((sums[k]+count/2)/count);
+            }
+        }
+    }
 };
 
 struct Source {
@@ -61,8 +95,7 @@ struct Source {
         auto data=readFile(path(name),1024*1024);
         return std::istringstream(std::string(data.begin(),data.end()));
     }
-    Image image(const std::string &name,int w=0,int h=0,Point crop={}) {
-        auto p=path(paths.art()+name+".png");
+    static Point dimensions(const fs::path &p) {
         std::array<uint8_t,24> hdr{};
         std::ifstream f(p,std::ios::binary);
         require(fs::file_size(p)<=32*1024*1024 && f.read((char*)hdr.data(),24) &&
@@ -71,7 +104,26 @@ struct Source {
             require(!hdr[i] && !hdr[i+1],formatError);
             return hdr[i+2]*256+hdr[i+3];
         };
-        int sw=dim(16),sh=dim(20);
+        return {dim(16),dim(20)};
+    }
+    Image fitted(const std::string &name) {
+        const auto low=path(paths.assets+"png/sprites/"+name+".png");
+        const auto high=path(paths.art()+"characters/"+name+".png");
+        auto [w,h]=dimensions(low);
+        auto [sw,sh]=dimensions(high);
+        require(w>0 && h>0 && w<=128 && h<=128 && sw==1920 && sh==1080,formatError);
+        size_t bytes=16*size_t(w)*h;
+        require(remaining>=bytes,formatError);
+        remaining-=bytes;
+        Image mask{w,h,Bytes(bytes/4)},canvas{sw,sh,Bytes(4*sw*sh)},out{2*w,2*h,Bytes(bytes)};
+        require(decode(low.c_str(),w,h,0,0,w,h,mask.pixels.data())==1 &&
+                decode(high.c_str(),sw,sh,0,0,sw,sh,canvas.pixels.data())==1,formatError);
+        out.fit(mask,canvas);
+        return out;
+    }
+    Image image(const std::string &name,int w=0,int h=0,Point crop={}) {
+        auto p=path(paths.art()+name+".png");
+        auto [sw,sh]=dimensions(p);
         if(w) {
             require(w==6400 ? (sw==12800 && sh==4800) : (sw==3840 && sh==2546),formatError);
         } else if(crop.x) {
@@ -140,7 +192,10 @@ struct Bank {
                 char label[16];
                 std::snprintf(label,sizeof label,"/%04d",part.id);
                 if(name=="DISCX") require(rects.count(part.id) && rects[part.id].x>0,formatError);
-                images.emplace(part.id,src.image("characters/"+name+label,0,0,rects[part.id]));
+                if(name=="BTRANSX" || name=="REGISTX") {
+                    require(images.size()<128,formatError);
+                    images.emplace(part.id,src.fitted(name+label));
+                } else images.emplace(part.id,src.image("characters/"+name+label,0,0,rects[part.id]));
             }
         }
     }
@@ -256,6 +311,7 @@ struct Pack {
     Image map,sky;
     std::array<Image,6> stairs;
     bool extended() const {return moves[0].extra.enabled();}
+    bool stageEnemies=false;
     Bank cast[5];
     Motion moves[2];
     void load(Source src,Floor &floor) {
@@ -273,10 +329,17 @@ struct Pack {
                 stairs[i]=src.image("objects/BACKST1/00"+std::to_string(39+i));
         }
         cast[2].add(0,extended()?63:37);cast[2].add(250,291);cast[2].add(504,518);cast[2].add(550,580);
-        for(int i:{3,4}) {
-            cast[i].add(0,38);cast[i].add(186,220);cast[i].add(398,414);
+        stageEnemies=extended() && (!regular(src.root,src.paths.raw()+"da3/BTRANSX.MFM").empty() ||
+                                    !regular(src.root,src.paths.raw()+"da3/REGISTX.MFM").empty());
+        if(stageEnemies) {
+            cast[3].add(0,89);cast[3].add(112,123);cast[3].add(539,601);
+            cast[4].add(0,53);cast[4].add(75,88);cast[4].add(314,339);
+        } else {
+            for(int i:{3,4}) {
+                cast[i].add(0,38);cast[i].add(186,220);cast[i].add(398,414);
+            }
         }
-        const char *names[]={"CPULV1X","FANLV1X","DISCX","TRANSX","TRANS2X"};
+        const char *names[]={"CPULV1X","FANLV1X","DISCX",stageEnemies?"BTRANSX":"TRANSX",stageEnemies?"REGISTX":"TRANS2X"};
         for(int i=0;i<5;++i)cast[i].load(src,names[i]);
     }
 };

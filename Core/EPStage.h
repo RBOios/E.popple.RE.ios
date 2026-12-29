@@ -15,6 +15,7 @@ typedef struct {
     int gateX, gateY;
     int pcMotion, running, longJumpReady, hop; // 0 none, 1 short, 2 long
     int runs, shortJumps, longJumps;
+    int stageEnemies;
 } EPStageState;
 // Touch flags supplement a horizontal direction. Hardware pads use the
 // original direction edges, independent of the touch gesture recognizer.
