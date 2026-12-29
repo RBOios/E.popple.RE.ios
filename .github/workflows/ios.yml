@@ -12,14 +12,14 @@ on:
           - macos-15-intel
           - macos-15
   push:
-    branches: [port/0.7.5]
+    branches: [main, master]
 
 permissions:
   contents: read
 
 jobs:
   ios:
-    runs-on: macos-15
+    runs-on: ${{ inputs.macos_runner == 'macos-15' && 'macos-15' || 'macos-15-intel' }}
     timeout-minutes: 25
     steps:
       - name: Check out project
@@ -50,41 +50,7 @@ jobs:
           name: EPPort-iOS
           path: |
             build/EPPort-unsigned.ipa
+            build/EPPort-resign.ipa
           if-no-files-found: error
           retention-days: 14
           compression-level: 0
-
-  previous-builds:
-    name: Retain the verified replacement
-    needs: ios
-    if: github.event_name == 'push' && github.ref == 'refs/heads/port/0.7.5' && github.run_attempt == 1
-    runs-on: ubuntu-latest
-    timeout-minutes: 6
-    permissions:
-      actions: write
-    steps:
-      - name: Retire previous run only after verifying the new artifact
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          repo="repos/RBOios/E.popple.RE.ios/actions/runs"
-          test "$GITHUB_REPOSITORY" = 'RBOios/E.popple.RE.ios'
-          test "$(gh api "$repo/$GITHUB_RUN_ID/artifacts" --jq '[.artifacts[] | select(.name == "EPPort-iOS" and .expired == false and .size_in_bytes > 0)] | length')" = 1
-          if [[ "$(gh api "$repo" --jq '[.workflow_runs[] | select(.id == 52570223271 and .workflow_id == 470388195 and .run_number == 24 and .head_sha == "785af344bf01e943e781c70a56e01a0709967fa0" and .status == "completed")] | length')" == 1 ]]; then
-            gh api --method DELETE "$repo/52570223271"
-          fi
-          # Stop the duplicate Intel build only after this device IPA passed verification.
-          if [[ "$(gh api "$repo" --jq '[.workflow_runs[] | select(.id == 52624028227 and .workflow_id == 470388195 and .run_number == 25 and .head_sha == "da9d60b015a8292cbb9078a4f9240672dbea352c")] | length')" == 1 ]]; then
-            if [[ "$(gh api "$repo/52624028227" --jq .status)" != completed ]]; then
-              gh api --method POST "$repo/52624028227/cancel" || true
-            fi
-            for round in {1..24}; do
-              if [[ "$(gh api "$repo/52624028227" --jq .status)" == completed ]]; then
-                gh api --method DELETE "$repo/52624028227"
-                break
-              fi
-              sleep 4
-            done
-          fi
