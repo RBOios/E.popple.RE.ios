@@ -29,7 +29,7 @@ struct Control {
         const Layout &map;
         int limit;
         bool eastOpen=false;
-        int upper=0;
+        int upper=0,north=0;
         int height(int x,int y) const {
             if(map.second)return floor.heightAt(x,y,map);
             // MAP000 ControlEvent1 closes the approach at row 136. Its
@@ -54,6 +54,7 @@ struct Control {
             int z=t.support(x/256,y/256);
             // The player cannot leave an unfinished encounter on a one-way
             // step. Jump arcs over a step still use their usual recovery.
+            if(t.north && (y/256>755 || x/256<(t.north==1?860:804) || z<570))return false;
             if(t.upper && (y/256>=1080 || y/256<656))return false;
             if(t.upper==1 && y/256<992)return false;
             if(t.upper==2 && z>=508)return false;

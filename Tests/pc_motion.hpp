@@ -1,6 +1,24 @@
 // Synthetic controller checks run on CI. Full map playback is opt-in and
 // only reads local files supplied by the developer.
 static void checkControl() {
+    NorthBattle schedule;
+    std::array<int,16> times{};
+    int count=0;
+    for(int t=0;t<=700;++t) {
+        schedule.step([&](int id,NorthBattle::Slot spawn) {
+            assert(spawn.color>=0 && spawn.color<4);
+            times[id]=t;
+            ++count;
+        });
+        if(t==200)for(int i=0;i<4;++i)schedule.defeated(i);
+        if(t==500)schedule.defeated(4);
+    }
+    assert(count==16 && schedule.spawned==65535);
+    for(int i=0;i<7;++i)assert(times[i]==70*i);
+    assert(times[7]==431 && times[8]==471 && times[9]==531);
+    assert(times[10]==426 && times[11]==471 && times[12]==561);
+    assert(times[13]==421 && times[14]==421 && times[15]==501);
+    std::puts("North schedule: seven drops and nine conditional reserves OK");
     Layout map;
     Floor f;
     f.base=300;f.cols=400;f.rows=150;
@@ -280,9 +298,32 @@ static void checkRoute(Game &game,const char *root) {
             step(1,right|EP_JUMP);step(68,right);step(1,right|EP_JUMP);step(50,right);
             step(80,EP_UP);step(1,upJump);step(60,EP_UP);step(1,upJump);step(80,EP_UP);
             step(230,right);step(80,EP_UP);
-            assert(game.view.complete==1 && game.view.hero.hp>0 && game.view.defeated==4);
-            assert(game.northEntry(game.camera) && game.control.ground>=580);
-            std::cout<<"Upper discs, bridge and north entry OK, HP "<<game.view.hero.hp<<std::endl;
+            if(!game.view.hasNorth) {
+                assert(game.view.complete==1 && game.view.hero.hp>0 && game.view.defeated==4);
+                assert(game.northEntry(game.camera) && game.control.ground>=580);
+            } else {
+                assert(!game.view.complete && game.view.hero.hp>0 && game.view.north==1);
+                assert(game.view.enemies==16 && game.view.defeated==0);
+                ep_stage_start_north(&game,swap);
+                assert(game.view.hero.heavy==swap && game.view.hero.hp==8 && game.units.empty());
+                step(32,EP_DOWN);
+                assert(game.units.size()==1 && game.units[0].diod.id==0);
+                step(690,EP_HIT);
+                assert(game.view.north==2 && game.view.defeated==16 && !game.view.complete);
+                assert(game.battle.spawned==65535 && game.view.hero.hp>0);
+                step(32,0);step(124,left);step(55,EP_UP);
+                step(1,upJump);step(50,EP_UP);
+                assert(!game.view.complete && game.control.ground==619);
+                step(1,left|EP_JUMP);step(48,left);step(35,EP_UP);
+                assert(game.view.complete==1 && game.view.north==3 && game.control.ground==644);
+                assert(!game.tick(EP_SWAP));
+                ep_stage_start_north(&game,swap);
+                assert(game.view.north==1 && game.view.remaining==16 && !game.battle.spawned);
+                step(1800,0);
+                assert(game.view.complete==-1);
+                std::cout<<"North 16, key, retry and KO OK for "<<(swap?"Max":"Min")<<std::endl;
+            }
+            std::cout<<"Upper discs, bridge and north entry OK"<<std::endl;
             ep_stage_start_upper(&game,swap);
             assert(game.view.hero.heavy==swap && game.view.hero.hp==8 && game.control.ground==404);
             assert(game.view.remaining==3 && game.view.upper==1 && !game.view.passage);

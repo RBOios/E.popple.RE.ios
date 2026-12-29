@@ -3,6 +3,7 @@
 #include "EPControl.hpp"
 #include "EPDisc.hpp"
 #include "EPGuard.hpp"
+#include "EPNorth.hpp"
 #include "EPPixels.hpp"
 #include "EPFilm.h"
 #include <cstdio>
@@ -20,7 +21,7 @@ using Hero=EPStagePlayer;
 constexpr int SW=EP_STAGE_W, SH=EP_STAGE_H;
 constexpr RGB violet=0xeab3ff, peach=0xff7461;
 int sign(int x) {return (x>0)-(x<0);}
-bool foe(Kind k) { return k==Kind::Disc || k==Kind::Trans || k==Kind::Stander; }
+bool foe(Kind k) { return k==Kind::Diod || k==Kind::Disc || k==Kind::Trans || k==Kind::Stander; }
 
 void verifyRetail(const Bytes &raw) {
     require(raw.size()==1578832,"이 버전의 Popple.exe를 지원하지 않습니다.");
@@ -61,6 +62,7 @@ struct Unit {
     int hitBy=-1;
     DiscMotion disc{};
     GuardMotion guard{};
+    Diod diod{};
 };
 struct Game {
     Layout layout;
@@ -68,6 +70,7 @@ struct Game {
     Bytes sky;
     std::unique_ptr<hd::Pack> pack;
     Control control;
+    NorthBattle battle;
     int door=0,passAge=0,keyAge=0,liftDir=1,spawnDelay=0;
     Point walkFrom{};
     void swapMap() {
@@ -79,7 +82,7 @@ struct Game {
     bool guardArt(Kind k) const {
         return pack && pack->stageEnemies && (k==Kind::Trans || k==Kind::Stander);
     }
-    Control::Terrain terrain(int limit) const {return {floor,layout,limit,view.eastOpen!=0,view.upper};}
+    Control::Terrain terrain(int limit) const {return {floor,layout,limit,view.eastOpen!=0,view.upper,view.north};}
     // Use the PC approach rectangle and ground check. The preview skips the
     // script and dialogue between the trigger and the stair installation.
     bool openEast() {
@@ -212,6 +215,11 @@ struct Game {
     Guide upperGuide() const {
         const auto &h=view.hero;
         const int z=control.ground;
+        if(view.north==1)return {EP_GUIDE_FIGHT,{}};
+        if(view.north>=2) {
+            if(z<610)return {EP_GUIDE_PAD,{895,678}};
+            return {EP_GUIDE_KEY,{836,662}};
+        }
         if(view.upper<2 || (view.upper==2 && z>=459))return {EP_GUIDE_FIGHT,{}};
         // The three broad screw heads overlap on screen. Aim at the next
         // reachable rim using world coordinates, not the projected sprite Y.
@@ -237,6 +245,7 @@ struct Game {
         view.remaining=view.enemies-view.defeated;
         view.pcMotion=detailed();
         view.hasNext=pack && pack->linked();
+        view.hasNorth=pack && pack->north;
         view.mapIndex=layout.second;
         view.guide=upperGuide().hint;
         view.stageEnemies=pack && pack->stageEnemies;
@@ -392,6 +401,30 @@ struct Game {
         // Native north battle controller 0x7b3a0 reads view X and Y.
         return cam.x>750 && cam.x<920 && cam.y<280;
     }
+    void beginNorth() {
+        battle={};
+        view.north=1;
+        view.enemies=16;view.defeated=0;
+        units.clear();
+        view.phase=0;
+    }
+    void startNorth(bool heavy) {
+        startUpper(heavy);
+        view.hero={1012,687,0,1,int(heavy),0,0,8,0};
+        control.ground=motion.ground=580;
+        view.upper=3;
+        camera={792,279,214,75};
+        beginNorth();
+        sync();
+    }
+    void spawnNorth() {
+        battle.step([&](int i,NorthBattle::Slot s) {
+            int hp=s.color==0?3:2;
+            units.push_back({Kind::Diod,s.x,s.y,hp,hp});
+            units.back().diod.init(i,s.color);
+            units.back().face=s.x<view.hero.x?1:-1;
+        });
+    }
     unsigned entranceTick() {
         const auto &h=view.hero;
         if(spawnDelay && !--spawnDelay) {
@@ -428,7 +461,8 @@ struct Game {
             sync();
             return ev;
         }
-        if(layout.second)ev|=entranceTick();
+        if(view.north==1)spawnNorth();
+        if(layout.second && !view.north)ev|=entranceTick();
         auto &h=view.hero;
         if(h.hurt) --h.hurt;
         if(damageTimer) --damageTimer;
@@ -473,10 +507,10 @@ struct Game {
             }
         }
         // Keep the closest unengaged group in view until its encounter ends.
-        int limit=layout.second?(view.upper==3?1060:550):layout.width-20;
+        int limit=view.north?1190:layout.second?(view.upper==3?1060:550):layout.width-20;
         for(size_t i=0;i<units.size();++i) {
             const auto &e=units[i];
-            if(!foe(e.type) || !e.hp)continue;
+            if(!foe(e.type) || !e.hp || e.diod.fall)continue;
             if(!layout.second)limit=std::min(limit,layout.placed[i].at.x+120);
             if(!h.z && !control.airborne() && dx && (!detailed() || std::abs(control.ground-floor.heightAt(e.x,e.y,layout))<=16) && sign(e.x-h.x)==dx && std::abs(e.x-h.x)<=27 &&
                std::abs(e.y-h.y)<17)dx=0;
@@ -485,7 +519,7 @@ struct Game {
         if(h.punch>=9 && !h.z)speed=1;
         if((input&EP_HIT) && !h.z && !control.airborne() && (!detailed() || !h.punch)) {
             int near=h.heavy?57:49;
-            for(auto &e:units)if(e.hp && foe(e.type) && std::abs(h.y-e.y)<21 &&
+            for(auto &e:units)if(e.hp && !e.diod.fall && foe(e.type) && std::abs(h.y-e.y)<21 &&
                                   std::abs(e.x-h.x)<near && e.x!=h.x) {
                 near=std::abs(e.x-h.x);
                 if(h.punch>13 || h.punch<7)h.face=sign(e.x-h.x);
@@ -549,7 +583,7 @@ struct Game {
             if(!foe(e.type) && e.type!=Kind::Capacitor) continue;
             int diff=e.x-h.x,depth=e.y-h.y;
             int range=diff*h.face;
-            if(active && e.hitBy!=swing && !damageTimer && strike(e,range,depth)) {
+            if(active && !e.diod.fall && e.hitBy!=swing && !damageTimer && strike(e,range,depth)) {
                 if(detailed()) {
                     control.confirm(h);
                     if(control.airborne() || control.chain==2)ev|=EP_STAGE_MEDIUM;
@@ -562,11 +596,15 @@ struct Game {
                 ev|=EP_SOUND_HIT;
                 if(!e.hp) {
                     ev|=EP_STAGE_BREAK; e.flash=21;
+                    if(e.type==Kind::Diod)battle.defeated(e.diod.id);
                     if(foe(e.type))++view.defeated;
                     else h.hp=std::min(8,h.hp+2);
                     continue;
                 }
-                if(detailed() && e.type==Kind::Disc) {
+                if(e.type==Kind::Diod) {
+                    e.face=-h.face;
+                    e.x=std::clamp(e.x+4*h.face,870,1180);
+                } else if(detailed() && e.type==Kind::Disc) {
                     e.face=-h.face;
                     e.disc.struck();
                     e.stun=28;
@@ -574,6 +612,12 @@ struct Game {
                     e.face=-h.face;
                     e.guard.enter(GuardMotion::State::Recoil);
                 } else if(foe(e.type) && foeStep(e,e.x+h.face*7,e.y))e.x=std::clamp(e.x+h.face*7,layout.view.x+18,layout.width-20);
+            }
+            if(e.type==Kind::Diod) {
+                if(e.diod.step(e.x,e.y,e.face,e.warning,e.cooldown,e.stun,h,control.ground))
+                    receiveHit(e.face);
+                if(std::abs(diff)<80)engaged=true;
+                continue;
             }
             if(detailed() && e.type==Kind::Disc) {
                 if(view.upper==1 && e.y<900) {
@@ -655,9 +699,18 @@ struct Game {
             camera.y+=std::clamp(target-camera.y,-4,4);
             if(layout.second)camera.backY=std::max(18,98-camera.y/12);
         }
-        if(view.upper==3 && h.hp && !control.airborne() && control.ground>=580 && northEntry(camera)) {
-            view.complete=1;
+        if(view.upper==3 && !view.north && h.hp && !control.airborne() &&
+           control.ground>=580 && northEntry(camera)) {
+            if(view.hasNorth) {beginNorth();ev|=EP_STAGE_NORTH;}
+            else view.complete=1;
             ev|=EP_SOUND_PICK;
+        }
+        if(view.north==1 && view.defeated==16 && h.hp) {
+            view.north=2;ev|=EP_STAGE_KEY;
+        }
+        if(view.north==2 && h.hp && !control.airborne() && control.ground>=640 &&
+           std::abs(h.x-836)<=18 && std::abs(h.y-662)<=16) {
+            view.north=3;view.complete=1;ev|=EP_SOUND_PICK;
         }
         sync();
         return ev;
@@ -727,6 +780,10 @@ struct HDView:PixelCanvas {
             for(const auto &p:pack.items.frames.at(frame))
                 blit(pack.items.images.at(p.id),2*(300+p.x-cx),2*(y+p.y-cy));
         };
+        if(g.view.north==2) {
+            for(auto p:pack.items.frames.at(578+t/4%12))
+                blit(pack.items.images.at(p.id),2*(836+p.x-cx),2*(318+p.y-cy));
+        }
         if(g.keyAge<83)item(473+std::max(0,g.keyAge-1),1166);
         if(g.view.keyPhase==2)item(565+(g.keyAge==83?t/4%12:0),1160);
         if(g.view.keyPhase==4) {
@@ -749,8 +806,8 @@ struct HDView:PixelCanvas {
         }
         const auto &h=g.view.hero;
         int hx=2*(h.x-cx),hy=2*(g.heroY()-cy),lift=hy-2*h.z;
-        // Six enemies plus the player. Sort using floor depth, not jump height.
-        std::array<const Unit*,7> order{};
+        // Up to sixteen enemies plus the player. Sort using floor depth, not jump height.
+        std::array<const Unit*,17> order{};
         int count=1;
         Point goal{g.layout.gate.x+26,g.layout.gate.y+11};
         bool found=false;
@@ -760,6 +817,9 @@ struct HDView:PixelCanvas {
             int x=2*(e.x-cx),y=2*(g.project(e.x,e.y)-cy);
             if(foe(e.type) && e.hp && count<int(order.size())) {
                 shadow(x,y+6);
+                if(e.diod.fall) {
+                    oval(x,y,24,5,gold);oval(x,y,20,3,ink);
+                }
                 order[count++]=&e;
             }
             if(e.flash) {
@@ -787,11 +847,12 @@ struct HDView:PixelCanvas {
             int x=2*(e.x-cx),y=2*(g.project(e.x,e.y)-cy);
             const bool disc=e.type==Kind::Disc;
             int frame=disc?(std::abs(h.x-e.x)<178?t%38:550+t%31):t%39;
-            if(disc && pack.extended())frame=e.disc.frame;
+            if(e.type==Kind::Diod) {frame=e.diod.frame;y-=2*e.diod.fall;}
+            else if(disc && pack.extended())frame=e.disc.frame;
             else if(g.guardArt(e.type))frame=e.guard.frame;
             else if(e.warning)frame=disc?250+(28-e.warning):186+(28-e.warning);
             else if(e.stun)frame=disc?504+std::min(14,17-e.stun):398+17-e.stun;
-            actor(disc?2:e.type==Kind::Trans?3:4,frame,x,y,e.face,e.flash>6);
+            actor(e.type==Kind::Diod?5:disc?2:e.type==Kind::Trans?3:4,frame,x,y,e.face,e.flash>6);
             if(e.hp<e.started || e.warning) {
                 box(x-19,y-103,38,6,ink);
                 box(x-17,y-101,34*e.hp/e.started,2,peach);
@@ -808,6 +869,7 @@ struct HDView:PixelCanvas {
                 for(int k=0;k<3;k++)pixels[i+k]=uint8_t(pixels[i+k]*(14-fade)/14);
             return;
         }
+        if(g.view.north==1 && !found)return;
         if(g.layout.second && !found) {
             if(g.spawnDelay)goal={246,1138};
             else if(g.view.keyPhase==0)goal={400,1130};
@@ -1141,6 +1203,11 @@ void ep_stage_start_next(void *handle) {
     g.reset();
     g.arrive();
     g.sync();
+}
+void ep_stage_start_north(void *handle,int heavy) {
+    if(!handle)return;
+    auto &g=*static_cast<ep::Game*>(handle);
+    if(g.view.hasNorth)g.startNorth(heavy!=0);
 }
 void ep_stage_start_upper(void *handle,int heavy) {
     if(!handle)return;

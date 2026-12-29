@@ -192,7 +192,7 @@ struct Bank {
                 char label[16];
                 std::snprintf(label,sizeof label,"/%04d",part.id);
                 if(name=="DISCX") require(rects.count(part.id) && rects[part.id].x>0,formatError);
-                if(name=="BTRANSX" || name=="REGISTX") {
+                if(name=="BTRANSX" || name=="REGISTX" || name=="DIODX") {
                     require(images.size()<128,formatError);
                     images.emplace(part.id,src.fitted(name+label));
                 } else images.emplace(part.id,src.image("characters/"+name+label,0,0,rects[part.id]));
@@ -334,7 +334,16 @@ struct Pack {
         data=readFile(src.path(src.paths.raw()+"da3/ITEM17.NFS"),1024*1024);
         require(data.size()==42798 && !std::memcmp(data.data(),"Frames of Sprite V1.2 ",22)
                 && dword(data,22)==1566 && dword(data,26)==5823,formatError);
-        for(int k=473;k<=576;k++) {
+        north=!regular(src.root,src.paths.raw()+"da3/DIODX.MFM").empty();
+        if(north) {
+            for(int base:{0,60,120,180}) {
+                cast[5].add(base,base+5);cast[5].add(base+7,base+28);
+                cast[5].add(base+30,base+40);cast[5].add(base+42,base+58);
+            }
+            cast[5].load(src,"DIODX");
+        }
+        for(int k=473;k<=(north?589:576);k++) {
+            if(k==577)continue;
             if(k>555 && k<565)continue;
             auto &frame=items.frames[k];
             int n=data[30+5*k];
@@ -343,7 +352,7 @@ struct Pack {
             for(int j=0;j<n;++j) {
                 size_t at=30+1566*5+6*(start+j);
                 int id=word(data,at),x=int16_t(word(data,at+2)),y=int16_t(word(data,at+4));
-                require(id>=410 && id<=510 && std::abs(x)<=128 && std::abs(y)<=128,formatError);
+                require(id>=410 && id<=522 && std::abs(x)<=128 && std::abs(y)<=128,formatError);
                 frame.push_back({id,x,y});
                 if(!items.images.count(id))
                     items.images.emplace(id,src.image("items/ITEM17/0"+std::to_string(id)));
@@ -353,7 +362,8 @@ struct Pack {
     std::array<Image,6> stairs;
     bool extended() const {return moves[0].extra.enabled();}
     bool stageEnemies=false;
-    Bank cast[5];
+    Bank cast[6];
+    bool north=false;
     Motion moves[2];
     void load(Source src,Floor &floor) {
         auto mapData=readFile(src.path(src.paths.raw()+"da5/MAP000.DAT"),1024*1024);

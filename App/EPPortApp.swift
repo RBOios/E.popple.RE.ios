@@ -54,7 +54,7 @@ struct Dashboard: View {
                     .font(.subheadline.bold()).foregroundStyle(Color.mint)
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Electronic Popple").font(.system(.largeTitle, design: .rounded).bold())
-                        Text("0.7.0 HD 폴더를 연결하면 첫 맵부터 MAP001의 북쪽 전투 구역 입구까지 혼자 플레이할 수 있습니다.")
+                        Text("PC 게임을 먼저 연결하고 스테이지 HD 그래픽에서 0.7.2 폴더를 선택하세요. 북쪽 전투와 열쇠 획득까지 플레이할 수 있습니다.")
                             .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                     if store.present && !store.busy && store.edition != .films {
