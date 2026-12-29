@@ -16,11 +16,14 @@ typedef struct {
     int pcMotion, running, longJumpReady, hop; // 0 none, 1 short, 2 long
     int runs, shortJumps, longJumps;
     int stageEnemies,eastOpen;
+    int hasNext,mapIndex,passage;
+    int keyPhase; // 0 hidden, 1 revealing, 2 available, 3 held, 4 lift active
+    int liftHeight;
 } EPStageState;
 // Touch flags supplement a horizontal direction. Hardware pads use the
 // original direction edges, independent of the touch gesture recognizer.
 enum { EP_TOUCH_MOVE=128, EP_TOUCH_RUN=256 };
-enum { EP_STAGE_W=320, EP_STAGE_H=200, EP_STAGE_DAMAGE=32, EP_STAGE_BREAK=64, EP_STAGE_RUN=128, EP_STAGE_MEDIUM=256, EP_STAGE_HEAVY=512, EP_STAGE_FINISH=1024, EP_STAGE_STAIRS=2048 };
+enum { EP_STAGE_W=320, EP_STAGE_H=200, EP_STAGE_DAMAGE=32, EP_STAGE_BREAK=64, EP_STAGE_RUN=128, EP_STAGE_MEDIUM=256, EP_STAGE_HEAVY=512, EP_STAGE_FINISH=1024, EP_STAGE_STAIRS=2048, EP_STAGE_ARRIVE=4096, EP_STAGE_LIFT=8192 };
 void *ep_stage_open(const char *play, char *error, int capacity);
 // Decoder is called synchronously while opening the optional folder. It writes
 // top-down premultiplied RGBA, cropping the upper-left source rectangle first.
@@ -31,6 +34,7 @@ int ep_stage_has_hd(const char *root);
 int ep_stage_attach_hd(void *handle, const char *root, EPStagePNG decode, char *error, int capacity);
 enum { EP_HD_W=640, EP_HD_H=400 };
 void ep_stage_reset(void *handle);
+void ep_stage_start_next(void *handle);
 void ep_stage_close(void *handle);
 unsigned ep_stage_tick(void *handle, unsigned keys);
 EPStageState ep_stage_state(const void *handle);

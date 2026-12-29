@@ -30,6 +30,7 @@ struct Control {
         int limit;
         bool eastOpen=false;
         int height(int x,int y) const {
+            if(map.second)return floor.heightAt(x,y,map);
             // MAP000 ControlEvent1 closes the approach at row 136. Its
             // sequel clears that row and installs the two rows of steps.
             if(eastOpen && x>=2768 && x<2832 && y>=1088 && y<1104)return 339;
@@ -46,7 +47,7 @@ struct Control {
         }
     };
     void move(EPStagePlayer &h,const Terrain &t,int vx,int vy,bool air=false) {
-        const int fx=std::clamp(h.x*256+rx+vx,1142*256,t.limit*256);
+        const int fx=std::clamp(h.x*256+rx+vx,(t.map.second?16:1142)*256,t.limit*256);
         const int fy=std::clamp(h.y*256+ry+vy,0,(t.map.height-1)*256);
         auto take=[&](int x,int y) {
             int z=t.support(x/256,y/256);
@@ -62,6 +63,7 @@ struct Control {
     }
 
     void belts(EPStagePlayer &h,const Terrain &t,const Camera &camera) {
+        if(t.map.second)return;
         for(int i=0;i<2;i++) {
             int &ticks=beltAge[i],trigger=i?2071:1750;
             if(camera.x>trigger-(ticks?450:150) && camera.x<trigger+200 &&

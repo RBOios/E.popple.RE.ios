@@ -50,6 +50,7 @@ private final class PracticeSession: ObservableObject {
     @Published var padCount = 0
     @Published var buttons = Set<PadKey>()
     @Published private(set) var touchRun = TouchRun()
+    var mapTitle: String { state.mapIndex == 1 ? "MAP001" : "MAP000" }
     var supportsRun: Bool { inStage && state.pcMotion != 0 }
     @Published var autoPick = true
     @Published var hiphop = false
@@ -191,14 +192,15 @@ private final class PracticeSession: ObservableObject {
     func begin(_ index: Int) {
         selected = index
         let players = index == 2 ? 2 : 1
-        if index == 0 {
+        if index == 0 || index == 3 {
             guard let stage = stage else {
                 notice = ready ? loadingError : "첫 맵을 준비하고 있습니다."
                 return
             }
-            ep_stage_reset(stage.engine)
+            if index == 3 { ep_stage_start_next(stage.engine) }
+            else { ep_stage_reset(stage.engine) }
         }
-        inStage = index == 0
+        inStage = index == 0 || index == 3
         guard players != 2 || padCount > 0 else {
             SessionLog.record("2인 연습 시작 불가 · 게임패드 없음")
             notice = "둘이서 연습하려면 게임패드를 한 대 이상 연결하세요."
@@ -207,7 +209,7 @@ private final class PracticeSession: ObservableObject {
         pending = []
         buttons = []
         touchRun.cancelGesture()
-        SessionLog.record(inStage ? "MAP000 시작" : "\(players)인 연습 시작")
+        SessionLog.record(inStage ? (index == 3 ? "MAP001 바로 시작" : "MAP000 시작") : "\(players)인 연습 시작")
         ep_practice_begin(&game, Int32(players))
         render()
         startMusic()
@@ -216,12 +218,12 @@ private final class PracticeSession: ObservableObject {
     }
     private func logMovement() {
         guard supportsRun else { return }
-        SessionLog.record("MAP000 이동 · 달리기 \(state.runs)회 · 짧은 도약 \(state.shortJumps)회 · 멀리뛰기 \(state.longJumps)회")
+        SessionLog.record("누적 이동 · 달리기 \(state.runs)회 · 짧은 도약 \(state.shortJumps)회 · 멀리뛰기 \(state.longJumps)회")
     }
     func pause() {
         guard page == .playing else { return }
         logMovement()
-        SessionLog.record(inStage ? "MAP000 일시 정지 · 위치 \(state.hero.x),\(state.hero.y) · 체력 \(state.hero.hp) · 처치 \(state.defeated)" : "연습 일시 정지")
+        SessionLog.record(inStage ? "\(mapTitle) 일시 정지 · 위치 \(state.hero.x),\(state.hero.y) · 체력 \(state.hero.hp) · 처치 \(state.defeated)" : "연습 일시 정지")
         page = .paused
         music?.pause()
         buttons = []
@@ -320,7 +322,9 @@ private final class PracticeSession: ObservableObject {
                 }
             }
             if pressed.contains(.up) || pressed.contains(.down) {
-                selected = (selected + (pressed.contains(.up) ? 2 : 1)) % 3
+                let order = state.hasNext == 1 ? [0, 3, 1, 2] : [0, 1, 2]
+                let pos = order.firstIndex(of: selected) ?? 0
+                selected = order[(pos + (pressed.contains(.up) ? order.count - 1 : 1)) % order.count]
                 notice = ""
                 sound("SELECT1")
             }
@@ -360,6 +364,14 @@ private final class PracticeSession: ObservableObject {
                 sound("EXPLODE")
                 SessionLog.record("MAP000 · 동쪽 계단 열림")
             }
+            if events & UInt32(EP_STAGE_ARRIVE) != 0 {
+                SessionLog.record("MAP000 → MAP001 · 출입구 통과")
+                sound("SELECT2")
+            }
+            if events & UInt32(EP_STAGE_LIFT) != 0 {
+                SessionLog.record("MAP001 · 첫 리프트 작동")
+                sound("ITEMCHAN")
+            }
             if events & UInt32(EP_STAGE_BREAK) != 0 { sound("ENEMYDIE") }
             if events & UInt32(EP_SOUND_PICK) != 0 { sound("PICKGEM") }
             else if events & UInt32(EP_SOUND_HIT) != 0 {
@@ -375,7 +387,7 @@ private final class PracticeSession: ObservableObject {
             render()
             if (inStage && state.complete != 0) || (!inStage && game.score == Int32(EP_GOAL)) {
                 logMovement()
-                SessionLog.record(inStage ? "MAP000 완료 · 처치 \(state.defeated)" : "연습 완료")
+                SessionLog.record(inStage ? "\(mapTitle) 종료 · 체력 \(state.hero.hp) · 처치 \(state.defeated)" : "연습 완료")
                 touchRun.cancelGesture()
                 page = .complete
                 music?.pause()
@@ -447,9 +459,12 @@ struct PracticeView: View {
                         Text("POPPLE").font(.system(size: min(76,size.width*0.11,size.height*0.16),
                                                      weight: .black, design: .rounded)).italic()
                             .foregroundStyle(.white).shadow(color: .purple, radius: 0, y: 4)
-                        Text("MAP000  /  iOS \(SessionLog.version)").font(.subheadline.bold()).foregroundStyle(.mint)
+                        Text((session.state.hasNext == 1 ? "MAP000 → 001" : "MAP000") + "  /  iOS \(SessionLog.version)").font(.subheadline.bold()).foregroundStyle(.mint)
                         choice(0, session.ready ? "첫 맵 · 1인 시험 플레이" : "첫 맵 준비 중…", "play.fill")
                             .disabled(!session.ready || session.stage == nil)
+                        if session.state.hasNext == 1 {
+                            choice(3, "MAP001 바로 시작", "arrow.right.circle.fill")
+                        }
                         choice(1, "혼자 연습", "person.fill")
                         choice(2, "둘이서 연습", "person.2.fill")
                         Text(session.notice.isEmpty ? padHint : session.notice)
@@ -555,6 +570,9 @@ struct PracticeView: View {
                 }
             }
             Spacer(minLength: 0)
+            if session.state.keyPhase == 3 {
+                Image(systemName: "key.fill").foregroundStyle(amber)
+            }
             Image(systemName: "scope").foregroundStyle(amber)
             Text("\(session.state.defeated) / \(session.state.enemies)").monospacedDigit()
         }
@@ -563,8 +581,9 @@ struct PracticeView: View {
         if graphics == nil { return "기본 화면입니다. 홈에서 HD 폴더를 연결할 수 있습니다." }
         if !session.ready { return "MAP000 HD 그래픽을 준비하고 있습니다." }
         if session.stage == nil { return "홈에서 HD 폴더를 확인하세요." }
-        if session.state.stageEnemies != 0 { return "MAP000 HD · 첫 맵 적 3종 적용 · 느낌표가 뜨면 위아래로 피하세요." }
-        return "MAP000 HD · 첫 맵 적 3종을 적용하려면 홈에서 0.6.3 HD 폴더를 선택하세요."
+        if session.state.hasNext == 1 { return "첫 맵 출구에서 MAP001로 이어집니다. 첫 리프트 위쪽 발판까지 플레이할 수 있어요." }
+        if session.state.stageEnemies != 0 { return "첫 맵 HD 적용 중 · 다음 맵은 홈에서 0.7.0 HD 폴더를 선택하세요." }
+        return "MAP000 HD · 첫 맵 적 3종을 적용하려면 홈에서 0.7.0 HD 폴더를 선택하세요."
     }
     private var jumpReady: Bool { session.supportsRun && session.state.longJumpReady != 0 }
     private var hint: String {
@@ -574,6 +593,23 @@ struct PracticeView: View {
         }
         if session.stage?.hd == true {
             let hero = session.state.hero
+            if session.state.passage == 1 { return "MAP000 통과  ·  MAP001로 이동 중" }
+            if session.state.passage == 2 { return "MAP001  ·  첫 리프트로 가세요" }
+            if session.state.mapIndex == 1 {
+                if hero.x < 160 { return "MAP001  ·  발판 끝에서 → + A" }
+                if session.state.remaining != 0 { return "디스크 가까이에서 X로 공격" }
+                switch session.state.keyPhase {
+                case 0: return "오른쪽으로 더 가면 열쇠가 나와요"
+                case 1: return "왼쪽 아래의 파란 발판으로 돌아가세요"
+                case 2: return "파란 발판 위의 열쇠를 주우세요"
+                case 3:
+                    if abs(hero.x - 475) > 14 { return "열쇠 획득  ·  화살표를 따라 리프트 앞으로" }
+                    return "↑ + A로 은색 리프트에 올라가세요"
+                default:
+                    if hero.y >= 1104 || abs(hero.x - 475) > 28 { return "리프트 앞으로 이동한 뒤 ↑ + A" }
+                    return session.state.liftHeight >= 364 ? "지금 ↑ + A로 윗단에 점프!" : "리프트가 올라가면 ↑ + A"
+                }
+            }
             if session.state.pcMotion != 0 {
                 if hero.x >= 2664 && hero.y >= 1088 && session.state.eastOpen == 0 {
                     return "오른쪽으로 더 가면 계단이 열려요"
@@ -710,7 +746,8 @@ struct PracticeView: View {
 
     private var resultTitle: String {
         if !session.inStage { return "연습 완료  ·  5 / 5" }
-        return session.state.complete > 0 ? "MAP000  ·  출구 도착" : "다시 도전해 보세요"
+        if session.state.complete < 0 { return "다시 도전해 보세요" }
+        return session.state.mapIndex == 1 ? "MAP001  ·  첫 리프트 통과" : "MAP000  ·  출구 도착"
     }
 
     private var pausePanel: some View {
@@ -727,8 +764,8 @@ struct PracticeView: View {
                         else { session.resume() }
                     }.disabled(blocked).buttonStyle(.borderedProminent).tint(.mint).foregroundStyle(.black)
                     if session.inStage {
-                        Text("MAP000  ·  " + (session.stage?.hd == true ? "HD" : (session.stage?.background == nil ? "대체 그래픽" : "개별 맵 이미지")) +
-                             (session.state.hasFloor == 0 ? "  ·  시험 지형" : "  ·  FLOOR0"))
+                        Text(session.mapTitle + "  ·  " + (session.stage?.hd == true ? "HD" : (session.stage?.background == nil ? "대체 그래픽" : "개별 맵 이미지")) +
+                             (session.state.hasFloor == 0 ? "  ·  시험 지형" : "  ·  FLOOR\(session.state.mapIndex)"))
                             .font(.footnote).foregroundStyle(.secondary)
                     } else {
                         Toggle("구슬 자동 줍기", isOn: $session.autoPick)

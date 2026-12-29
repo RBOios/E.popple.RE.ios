@@ -68,6 +68,13 @@ struct Game {
     Bytes sky;
     std::unique_ptr<hd::Pack> pack;
     Control control;
+    int door=0,passAge=0,keyAge=0,liftDir=1,spawnDelay=0;
+    Point walkFrom{};
+    void swapMap() {
+        std::swap(layout,pack->otherLayout);
+        std::swap(floor,pack->otherFloor);
+        std::swap(pack->map,pack->otherMap);
+    }
     bool detailed() const {return pack && pack->extended();}
     bool guardArt(Kind k) const {
         return pack && pack->stageEnemies && (k==Kind::Trans || k==Kind::Stander);
@@ -77,7 +84,7 @@ struct Game {
     // script and dialogue between the trigger and the stair installation.
     bool openEast() {
         const auto &h=view.hero;
-        if(view.eastOpen || control.airborne() || h.z || !h.hp ||
+        if(layout.second || view.eastOpen || control.airborne() || h.z || !h.hp ||
            h.x<2751 || h.x>=3100 || h.y<1091 || h.y>=1200)return false;
         view.eastOpen=1;
         control.ground=terrain(layout.width).support(h.x,h.y);
@@ -177,6 +184,9 @@ struct Game {
         reset();
     }
     void reset() {
+        if(layout.second)swapMap();
+        door=passAge=keyAge=spawnDelay=0;
+        liftDir=1;
         camera={layout.view.x,layout.view.y,layout.back.x,layout.back.y};
         motion=MotionState{};
         control=Control{};
@@ -203,6 +213,8 @@ struct Game {
         view.backX=camera.backX;view.backY=camera.backY;
         view.remaining=view.enemies-view.defeated;
         view.pcMotion=detailed();
+        view.hasNext=pack && pack->linked();
+        view.mapIndex=layout.second;
         view.stageEnemies=pack && pack->stageEnemies;
         view.running=control.running();
         view.longJumpReady=control.longJumpReady();
@@ -245,12 +257,121 @@ struct Game {
         return top<bottom && top+(second && h.heavy?22:24)>bottom-height &&
                (std::abs(start-e.x)<width || std::abs(end-e.x)<width);
     }
+    // A gate takes over input during its two walks. Keep life, the active
+    // character and counters, but never carry attacks or run taps across maps.
+    void beginPassage() {
+        auto &h=view.hero;
+        control.interrupt(h);
+        h.hurt=0;
+        walkFrom={h.x,h.y};
+        passAge=0;
+        view.passage=1;
+    }
+    void arrive() {
+        auto &h=view.hero;
+        swapMap();
+        std::copy(pack->initialFloor.begin(),pack->initialFloor.end(),floor.data.begin());
+        Point p=h.heavy?layout.max:layout.min;
+        h={p.x,p.y,0,h.heavy?-1:1,h.heavy,0,0,h.hp,0};
+        view.gateX=layout.gate.x;view.gateY=layout.gate.y;
+        view.eastOpen=view.phase=view.defeated=0;
+        view.enemies=1;
+        view.passage=2;
+        camera={layout.view.x,layout.view.y,16,18};
+        motion=MotionState{};control=Control{};
+        damageTimer=swing=door=passAge=0;
+        walkFrom=p;
+        units.clear();
+        spawnDelay=27; // DiscSpawn age 14975 through 15001 after arrival
+    }
+    unsigned passageTick() {
+        auto &h=view.hero;
+        const bool arriving=layout.second;
+        ++passAge;
+        door=std::clamp(passAge/2,0,24);
+        if(passAge>48) {
+            int step=std::min(30,passAge-48);
+            Point to=arriving?(h.heavy?Point{48,1129}:Point{73,1122}):
+                Point{layout.gate.x+(h.heavy?28:20),layout.gate.y-5};
+            h.x=walkFrom.x+(to.x-walkFrom.x)*step/30;
+            h.y=walkFrom.y+(to.y-walkFrom.y)*step/30;
+            h.face=to.x<walkFrom.x?-1:1;
+            control.frame=(arriving?(h.heavy?30:62):(h.heavy?75:93))+step-1;
+            if(passAge>78) {
+                door=std::max(0,102-passAge);
+                control.frame=0;
+            }
+        }
+        if(passAge<102)return 0;
+        if(!arriving) {arrive();return EP_STAGE_ARRIVE;}
+        view.passage=0;
+        // Close both rows of the entrance behind the player (ground + 84).
+        for(int row:{137,138})for(int col=4;col<10;++col)writeHeight(col,row,0x8000+384);
+        h.face=1;
+        control.ground=motion.ground=terrain(layout.width).support(h.x,h.y);
+        return 0;
+    }
+    void writeHeight(int col,int row,int value,int half=0) {
+        size_t i=12+7*(row*floor.cols+col)+half*2;
+        floor.data[i]=uint8_t(value);
+        floor.data[i+1]=uint8_t(value>>8);
+    }
+    void moveLift() {
+        auto &h=view.hero;
+        bool riding=!control.airborne() && control.ground==view.liftHeight &&
+                    h.x>=440 && h.x<512 && h.y>=1080 && h.y<1104;
+        int z=view.liftHeight+=liftDir;
+        if(z==342 || z==382)liftDir=-liftDir;
+        for(int y=0;y<3;++y)for(int x=0;x<7;++x) {
+            int col=56+x,row=135+y;
+            if(y==2 && (x==0 || x==6)) {
+                int a=word(floor.data,12+7*(row*floor.cols+col))&0x3fff;
+                writeHeight(col,row,a+(x==6?0x4000:0));
+                writeHeight(col,row,z,1);
+            } else if(!y && (x==0 || x==6))writeHeight(col,row,z+(x?0:0x4000));
+            else writeHeight(col,row,0x8000+z);
+        }
+        if(riding)control.ground=motion.ground=z;
+    }
+    unsigned entranceTick() {
+        const auto &h=view.hero;
+        if(spawnDelay && !--spawnDelay) {
+            auto p=layout.placed.front().at;
+            units.push_back({Kind::Disc,p.x,p.y,3,3});
+            units.back().disc.speedY=40;
+        }
+        if(!view.keyPhase && camera.x>150)view.keyPhase=1;
+        if(view.keyPhase>0 && keyAge<83)++keyAge;
+        if(view.keyPhase==1 && keyAge>=61)view.keyPhase=2;
+        if(view.keyPhase==4)moveLift();
+        if(control.airborne() || h.z || !h.hp || view.remaining)return 0;
+        if(view.keyPhase==2 && std::abs(h.x-300)<=19 && std::abs(h.y-1160)<=14) {
+            view.keyPhase=3;
+            return EP_SOUND_PICK;
+        }
+        if(view.keyPhase==3 && (floor.data[18+7*(h.y/8*floor.cols+h.x/8)]>>2)==2) {
+            view.keyPhase=4;
+            view.liftHeight=342;
+            writeHeight(62,135,404,1);
+            writeHeight(63,135,0x8000+404);
+            moveLift();
+            control.ground=motion.ground=terrain(layout.width).support(h.x,h.y);
+            return EP_STAGE_LIFT;
+        }
+        return 0;
+    }
     unsigned tick(unsigned input) {
         if(view.complete) return 0;
         int &time=view.tick;
         time=(time+1)%36000;
         unsigned ev=0, edge=input & ~held;
         held=input;
+        if(view.passage) {
+            ev=passageTick();
+            sync();
+            return ev;
+        }
+        if(layout.second)ev|=entranceTick();
         auto &h=view.hero;
         if(h.hurt) --h.hurt;
         if(damageTimer) --damageTimer;
@@ -295,11 +416,11 @@ struct Game {
             }
         }
         // Keep the closest unengaged group in view until its encounter ends.
-        int limit=layout.width-20;
+        int limit=layout.second?550:layout.width-20;
         for(size_t i=0;i<units.size();++i) {
             const auto &e=units[i];
             if(!foe(e.type) || !e.hp)continue;
-            limit=std::min(limit,layout.placed[i].at.x+120);
+            if(!layout.second)limit=std::min(limit,layout.placed[i].at.x+120);
             if(!h.z && !control.airborne() && dx && (!detailed() || std::abs(control.ground-floor.heightAt(e.x,e.y,layout))<=16) && sign(e.x-h.x)==dx && std::abs(e.x-h.x)<=27 &&
                std::abs(e.y-h.y)<17)dx=0;
         }
@@ -327,6 +448,10 @@ struct Game {
                 if(ev&EP_SOUND_SWING)swing=(swing+1)%100000;
                 active=control.active;
             }
+            // A missed jump can return to a lift which moved during flight.
+            if(layout.second && view.keyPhase==4 && !control.airborne() &&
+               h.y>=1080 && h.y<1104 && h.x>=448 && h.x<504)
+                control.ground=terrain(limit).support(h.x,h.y);
             if(openEast())ev|=EP_STAGE_STAIRS;
             motion.ground=control.ground;
             motion.air=control.airborne()?control.age:-1;
@@ -445,15 +570,23 @@ struct Game {
         if(pack && motion.air<0 && h.x<2664 && !level(h.x+18,h.y))view.phase=3;
         if(pack && h.x>=2664 && h.y>=1088)view.phase=4;
         if(!h.hp)view.complete=-1;
-        if(view.defeated==view.enemies && h.hp) {
+        if(layout.second) {
+            view.phase=engaged?1:0;
+            if(view.keyPhase==4 && h.hp && !control.airborne() && h.y<1080 && control.ground>=404) {
+                view.complete=1;
+                ev|=EP_SOUND_PICK;
+            }
+        } else if(view.defeated==view.enemies && h.hp) {
             view.phase=2;
             int gx=h.x-layout.gate.x,gy=h.y-layout.gate.y;
             if(gx>2 && gx<50 && gy>7 && gy<16 && h.z==0 && motion.air<0) {
-                view.complete=1;ev|=EP_SOUND_PICK;
+                if(view.hasNext)beginPassage();
+                else view.complete=1;
+                ev|=EP_SOUND_PICK;
             }
         }
-        camera.follow(h.x,pack?heroY():project(h.x,h.y),layout.width,layout.height);
-        if(pack && h.x>=2600) {
+        camera.follow(h.x,pack?heroY():project(h.x,h.y),layout.width,layout.height,layout.second);
+        if(pack && (h.x>=2600 || (layout.second && view.keyPhase==4))) {
             int target=std::clamp(heroY()-128,0,layout.height-SH);
             camera.y+=std::clamp(target-camera.y,-4,4);
         }
@@ -470,9 +603,9 @@ struct HDView:PixelCanvas {
     int cx,cy,t;
     HDView(const Game &game,uint8_t *out):PixelCanvas{EP_HD_W,EP_HD_H,out},
         g(game),pack(*g.pack),cx(g.camera.x),cy(g.camera.y),t(g.view.tick) {}
-    void blit(const hd::Image &im,int x,int y,bool flip=false,bool light=false) {
-        const int endX=std::min(x+im.w,W),endY=std::min(y+im.h,H);
-        for(int j=std::max(0,y);j<endY;++j) {
+    void blit(const hd::Image &im,int x,int y,bool flip=false,bool light=false,int trimTop=0,int trimBottom=0) {
+        const int endX=std::min(x+im.w,W),endY=std::min(y+im.h-trimBottom,H);
+        for(int j=std::max(0,y+trimTop);j<endY;++j) {
             auto row=im.pixels.data()+4*(j-y)*im.w;
             for(int i=std::max(0,x);i<endX;++i) {
                 auto src=row+4*(flip?im.w-1-(i-x):i-x);
@@ -504,10 +637,42 @@ struct HDView:PixelCanvas {
             for(int k=0;k<3;++k)p[k]=uint8_t(p[k]*(126+d/8)/256);
         }
     }
+    void drawGate() {
+        const int x=2*(g.layout.gate.x-cx),y=2*((g.layout.second?1038:692)-cy);
+        if(x>W+60 || x< -180 || y>H+48 || y< -160)return;
+        const auto &part=pack.gate;
+        int blink=t%160<12?t%160/2:0;
+        if(blink>3)blink=6-blink;
+        if(!g.layout.second && g.view.remaining)blink=2;
+        const int offset[]={-20,-19,-17,-17};
+        blit(part[0],x-10,y);
+        blit(part[0],x+100,y);
+        blit(part[1+blink],x+2*offset[blink],y-24);
+        blit(part[5+blink],x+2*(35+(blink==3)),y-24);
+        int up=2*std::min(16,g.door),down=2*g.door;
+        blit(part[9],x-6,y+24-up,false,false,up);
+        blit(part[10],x-6,y+72+down,false,false,0,down);
+    }
+    void entrance() {
+        auto item=[&](int frame,int y) {
+            for(const auto &p:pack.items.frames.at(frame))
+                blit(pack.items.images.at(p.id),2*(300+p.x-cx),2*(y+p.y-cy));
+        };
+        if(g.keyAge<83)item(473+std::max(0,g.keyAge-1),1166);
+        if(g.view.keyPhase==2)item(565+(g.keyAge==83?t/4%12:0),1160);
+        if(g.view.keyPhase==4) {
+            int height=g.view.liftHeight;
+            blit(pack.panel,2*(462-cx),2*(1000-cy));
+            blit(pack.lift,2*(448-cx),2*(1383-height-cy),false,false,0,2*(383-height));
+        }
+    }
     void draw() {
         std::memset(pixels,255,W*H*4);
         blit(pack.sky,-2*g.camera.backX,-2*g.camera.backY);
         blit(pack.map,-2*cx,-2*cy);
+        bool cover=g.view.passage && g.view.hero.y<g.layout.gate.y;
+        if(pack.linked() && !cover)drawGate();
+        if(g.layout.second)entrance();
         if(pack.extended() && g.view.eastOpen) {
             const Point stairs[]={{2767,1049},{2768,1077},{2788,1048},{2788,1077},{2809,1048},{2809,1077}};
             for(int i:{0,2,4,1,3,5})
@@ -536,8 +701,8 @@ struct HDView:PixelCanvas {
                 }
             }
         }
-        if(g.level(h.x,h.y,96))shadow(hx,2*(g.project(h.x,h.y)-cy)+8);
-        if(!found) {
+        if(!g.view.passage && g.level(h.x,h.y,96))shadow(hx,2*(g.project(h.x,h.y)-cy)+8);
+        if(!found && !g.layout.second && !g.view.passage) {
             int x=2*(goal.x-cx),y=2*(g.project(goal.x,goal.y)-cy);
             oval(x,y,40,7,ink);oval(x,y,37,5,cyan);oval(x,y,29,3,ink);
         }
@@ -567,9 +732,24 @@ struct HDView:PixelCanvas {
                 box(x-2,y-126,5,10,gold);box(x-2,y-114,5,4,gold);
             }
         }
+        if(g.view.passage) {
+            if(cover)drawGate();
+            int fade=g.layout.second?std::max(0,14-g.passAge):std::max(0,g.passAge-88);
+            if(fade)for(int i=0;i<W*H*4;i+=4)
+                for(int k=0;k<3;k++)pixels[i+k]=uint8_t(pixels[i+k]*(14-fade)/14);
+            return;
+        }
+        if(g.layout.second && !found) {
+            if(g.spawnDelay)goal={246,1138};
+            else if(g.view.keyPhase==0)goal={400,1130};
+            else if(g.view.keyPhase<=2)goal={300,1160};
+            else if(g.view.keyPhase==3)goal={475,1088};
+            else goal={475,1064};
+        }
         int dx=goal.x-h.x,dy=goal.y-h.y;
-        if((std::abs(dx)>68 || std::abs(dy)>20 || !found) && !g.view.complete) {
-            if(h.x<2580 && dx>160)dy=1130-h.y;
+        if((std::abs(dx)>68 || std::abs(dy)>20 || (!found && !g.layout.second)) && !g.view.complete) {
+            if(!g.layout.second && h.x<2580 && dx>160)dy=1130-h.y;
+            if(g.layout.second && g.view.keyPhase==3 && std::abs(dx)>14)dy=0;
             if(h.x>=2664 && h.y>=1088){
                 dx=pack.extended() && (!g.view.eastOpen || h.y>=1104)?2798-h.x:0;
                 dy=std::abs(dx)>22?0:-100;
@@ -856,6 +1036,20 @@ int ep_stage_attach_hd(void *handle,const char *root,EPStagePNG decode,char *err
         Floor floor;
         pack->load({fs::path(root),decode},floor);
         require(floor.heightAt(g.layout.min.x,g.layout.min.y,g.layout)==300,hd::formatError);
+        if(pack->linked()) {
+            // initViewPlayerStage1, createObjects1 and the first delayed Disc1.
+            auto &next=pack->otherLayout;
+            next.second=true;
+            next.slopes=g.layout.slopes;
+            next.min={50,1099};next.max={58,1099};
+            next.view={0,1000};next.gate={30,1104};
+            next.placed.push_back({Kind::Disc,{246,1138}});
+            const auto &f=pack->otherFloor;
+            for(auto p:{Point{73,1122},Point{48,1129},Point{246,1138},Point{300,1160}})
+                require(f.heightAt(p.x,p.y,next)==300,hd::formatError);
+            require((f.data[18+7*(136*400+59)]>>2)==2,hd::formatError);
+        }
+        if(g.layout.second)g.swapMap();
         g.floor=std::move(floor);
         g.pack=std::move(pack);
         g.layout.width=3200;g.layout.height=1200;
@@ -866,6 +1060,14 @@ int ep_stage_attach_hd(void *handle,const char *root,EPStagePNG decode,char *err
     return 0;
 }
 void ep_stage_reset(void *handle) {if(handle)static_cast<ep::Game*>(handle)->reset();}
+void ep_stage_start_next(void *handle) {
+    if(!handle)return;
+    auto &g=*static_cast<ep::Game*>(handle);
+    if(!g.view.hasNext)return;
+    g.reset();
+    g.arrive();
+    g.sync();
+}
 void ep_stage_close(void *handle) {delete static_cast<ep::Game*>(handle);}
 unsigned ep_stage_tick(void *handle,unsigned keys) {
     return handle ? static_cast<ep::Game*>(handle)->tick(keys):0;

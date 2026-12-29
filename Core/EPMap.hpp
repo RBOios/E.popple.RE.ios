@@ -69,6 +69,7 @@ struct GroundPatterns {
 };
 struct Layout {
     Point min, max, view, back, gate;
+    bool second=false;
     std::vector<Placement> placed;
     std::array<uint8_t,128> slopes{};
     int width=3200, height=1200; // Fallback bounds for the playable corridor.
@@ -170,7 +171,7 @@ struct Floor {
     void load(Bytes input) {
         int x=int(dword(input,0)),y=int(dword(input,4)),z=int(dword(input,8));
         require(x>0 && y>0 && x<=4096 && y<=4096 && z>=0 && z<8192 &&
-                input.size()==12+size_t(x)*y*7,"FLOOR0.DAT 형식을 확인하세요.");
+                input.size()==12+size_t(x)*y*7,"FLOOR 지형 파일 형식을 확인하세요.");
         cols=x; rows=y; base=z; data=std::move(input);
     }
     int heightAt(int x,int y,const Layout &layout) const {
@@ -187,16 +188,16 @@ struct Floor {
 };
 struct Camera {
     int x,y,backX,backY;
-    void follow(int px,int py,int width,int height) {
+    void follow(int px,int py,int width,int height,bool second=false) {
         const int dx=px-x,dy=py-y;
         for(int t:{100,90,80,40}) x-=dx<t;
         for(int t:{220,230,240,280}) x+=dx>t;
         for(int t:{85,75,55,30}) y-=dy<t;
         for(int t:{160,170,180,190}) y+=dy>t;
-        x=std::clamp(x,1112,width-322);
+        x=std::clamp(x,second?0:1112,width-(second?324:322));
         y=std::clamp(y,0,height-200);
         backX=16+(x/4)%320;
-        backY=std::max(70,98-y/12);
+        backY=std::max(second?18:70,98-y/12);
     }
 };
 }

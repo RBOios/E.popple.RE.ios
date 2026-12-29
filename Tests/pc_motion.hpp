@@ -19,6 +19,46 @@ static void checkControl() {
     for(int y=1088;y<1104;y++)for(int x=2767;x<=2832;x++)
         assert(opened.height(x,y)==(x>=2768 && x<2832?339:300));
     assert(f.heightAt(2798,1092,map)==300);
+    // Exercise the transition without any proprietary artwork in CI.
+    {
+        Layout first=map;
+        first.gate={3014,928};first.min={1180,1132};
+        Game trial(first);
+        trial.floor=f;
+        trial.pack=std::make_unique<hd::Pack>();
+        auto &pack=*trial.pack;
+        pack.otherFloor=f;
+        pack.initialFloor=f.data;
+        pack.map.w=pack.otherMap.w=6400;
+        pack.otherLayout.second=true;
+        pack.otherLayout.min={50,1099};pack.otherLayout.max={58,1099};
+        pack.otherLayout.gate={30,1104};pack.otherLayout.view={0,1000};
+        pack.otherLayout.placed.push_back({Kind::Disc,{246,1138}});
+        trial.reset();
+        trial.view.hero={3025,943,0,1,1,0,0,5,0};
+        trial.beginPassage();
+        int changes=0;
+        for(int i=0;i<204;i++)changes+=!!(trial.tick(EP_SWAP|EP_HIT)&EP_STAGE_ARRIVE);
+        assert(changes==1 && trial.view.hero.hp==5 && trial.view.hero.heavy==1);
+        assert(!trial.view.passage && trial.view.mapIndex==1 && !trial.view.complete);
+        assert(trial.terrain(550).height(48,1104)==384);
+        trial.view.hero.x=475;trial.view.hero.y=1089;
+        trial.view.remaining=0;trial.view.keyPhase=3;
+        assert(!trial.entranceTick() && trial.view.keyPhase==3);
+        trial.floor.data[18+7*(136*400+59)]=8;
+        assert(trial.entranceTick()==EP_STAGE_LIFT);
+        for(int i=0;i<79;++i) {
+            trial.moveLift();
+            assert(trial.view.liftHeight>=342 && trial.view.liftHeight<=382);
+            assert(trial.control.ground==trial.view.liftHeight);
+        }
+        assert(trial.view.liftHeight==342);
+        ep_stage_start_next(&trial);
+        assert(trial.floor.data==f.data && !trial.view.keyPhase);
+        trial.reset();
+        assert(!trial.view.mapIndex && trial.floor.data==f.data && trial.view.hero.x==1180);
+        std::puts("MAP001 gate, state transfer, pad, lift cycle and reset OK");
+    }
     Game gate(map);
     gate.floor=f;
     gate.view.hero={2750,1110,0,1,0,0,0,8,0};
@@ -182,12 +222,50 @@ static void checkRoute(Game &game,const char *root) {
                 if(game.guardArt(e.type))assert(game.pack->cast[e.guard.stander?4:3].frames.count(e.guard.frame));
             }
         }
-        assert(game.view.complete==1 && game.view.remaining==0 && game.view.hero.hp>0);
+        assert(game.view.remaining==0 && game.view.hero.hp>0);
+        if(game.view.hasNext)assert(game.view.passage==1 && !game.view.complete);
+        else assert(game.view.complete==1);
         assert(openings==1 && game.view.eastOpen);
         std::cout<<"MAP000 HD "<<(swap?"Max":"Min")<<" gate at "<<game.view.tick<<" ticks, hp "<<game.view.hero.hp<<std::endl;
+        if(game.view.hasNext) {
+            const int hp=game.view.hero.hp,runs=game.view.runs;
+            int arrivals=0,lifts=0;
+            auto step=[&](int ticks,unsigned keys) {
+                while(ticks--) {
+                    auto events=game.tick(keys);
+                    arrivals+=!!(events&EP_STAGE_ARRIVE);
+                    lifts+=!!(events&EP_STAGE_LIFT);
+                    assert(game.pack->cast[swap].frames.count(game.heroFrame()));
+                }
+            };
+            step(204-game.passAge+34,EP_TOUCH_MOVE|EP_TOUCH_RUN|EP_SWAP);
+            assert(arrivals==1 && game.view.mapIndex==1 && !game.view.passage);
+            assert(game.view.hero.hp==hp && game.view.hero.heavy==swap && !game.view.eastOpen);
+            assert(game.view.runs==runs && !game.view.running && game.view.enemies==1);
+            assert(game.view.hero.x==(swap?48:73) && game.view.hero.y==(swap?1129:1122));
+            assert(game.view.cameraX==0 && game.view.cameraY==1000 && game.view.backY==18);
+            assert(game.units.size()==1 && game.units[0].x==246 && game.units[0].y==1138);
+            constexpr unsigned right=EP_RIGHT|EP_TOUCH_MOVE;
+            step(88,right);step(1,right|EP_JUMP);step(77,right);step(100,EP_HIT);
+            assert(!game.view.remaining && !game.view.complete);
+            step(185,right);step(50,EP_DOWN);
+            assert(game.view.keyPhase==2);
+            step(105,EP_LEFT|EP_TOUCH_MOVE);
+            assert(game.view.keyPhase==3);
+            step(183,right);step(95,EP_UP);step(1,EP_UP|EP_JUMP);step(65,EP_UP);
+            assert(lifts==1 && game.view.liftHeight>=364 && game.view.keyPhase==4);
+            step(1,EP_UP|EP_JUMP);step(43,EP_UP);
+            assert(game.view.complete==1 && game.control.ground==404 && game.view.hero.y<1080);
+            std::cout<<"MAP001 "<<(swap?"Max":"Min")<<" disc, key, lift and upper landing OK"<<std::endl;
+            ep_stage_start_next(&game);
+            assert(game.view.mapIndex==1 && game.view.passage==2 && game.view.hero.hp==8);
+            assert(!game.view.defeated && !game.view.keyPhase && !game.view.liftHeight);
+            assert(game.floor.data==game.pack->initialFloor);
+        }
         // Reproduce a two-thumb slide at the second gap on the actual floor.
         game.reset();
         assert(!game.view.runs && !game.view.longJumps && !game.view.shortJumps);
+        assert(!game.view.mapIndex && game.view.enemies==6 && game.layout.gate.x==3014);
         game.tick(swap?EP_SWAP:0);
         for(auto [n,keys]:route) {
             if(!keys)break;

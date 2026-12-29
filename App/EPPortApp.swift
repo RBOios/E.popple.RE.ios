@@ -54,13 +54,13 @@ struct Dashboard: View {
                     .font(.subheadline.bold()).foregroundStyle(Color.mint)
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Electronic Popple").font(.system(.largeTitle, design: .rounded).bold())
-                        Text("첫 맵을 1인으로 플레이할 수 있습니다. HD 폴더를 연결하면 PC판 배경과 캐릭터가 적용됩니다.")
+                        Text("0.7.0 HD 폴더를 연결하면 첫 맵부터 MAP001의 첫 리프트까지 혼자 플레이할 수 있습니다.")
                             .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                     if store.present && !store.busy && store.edition != .films {
                         Button { training = true } label: {
                             option("play.fill", "타이틀 화면", store.graphics == nil && store.bundledGraphics == nil
-                                   ? "MAP000 기본 화면 · 1~2인 조작 연습" : "MAP000 HD · 1~2인 조작 연습")
+                                   ? "MAP000 기본 화면 · 1~2인 조작 연습" : "HD 플레이 · 1~2인 조작 연습")
                         }.background(Color.mint.opacity(0.14), in: RoundedRectangle(cornerRadius: 18))
                     }
                     if store.present && !store.busy && store.edition != .films { graphicsPanel }
@@ -124,7 +124,7 @@ struct Dashboard: View {
 
     private var graphicsPanel: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label("첫 맵 HD 그래픽", systemImage: "photo.on.rectangle.angled").font(.headline)
+            Label("스테이지 HD 그래픽", systemImage: "photo.on.rectangle.angled").font(.headline)
             if let source = store.bundledGraphics {
                 Text(source.url.lastPathComponent + " · 내장 HD 자료 사용 중").font(.footnote)
             } else if let folder = store.graphics {

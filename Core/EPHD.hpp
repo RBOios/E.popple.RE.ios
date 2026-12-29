@@ -308,7 +308,48 @@ struct Motion {
     }
 };
 struct Pack {
-    Image map,sky;
+    Image map,sky,otherMap;
+    Floor otherFloor;
+    Bytes initialFloor;
+    Layout otherLayout;
+    Bank items;
+    std::array<Image,11> gate;
+    Image lift,panel;
+    bool linked() const {return otherMap.w!=0;}
+    void loadEntrance(Source &src) {
+        // Optional expansion. Decode while the security-scoped grant is live.
+        // One more 6400x2400 surface, then swap the two without copying.
+        if(!stageEnemies || regular(src.root,src.paths.raw()+"da5/MAP001.DAT").empty())return;
+        auto data=readFile(src.path(src.paths.raw()+"da5/MAP001.DAT"),30004);
+        require(word(data,0)==200 && word(data,2)==75 && data.size()==30004,formatError);
+        otherFloor.load(readFile(src.path(src.paths.raw()+"da5/FLOOR1.DAT"),420012));
+        require(otherFloor.cols==400 && otherFloor.rows==150 && otherFloor.base==300,formatError);
+        initialFloor=otherFloor.data;
+        src.remaining+=6400*2400*4;
+        otherMap=src.image("stage-maps/MAP001",6400,2400);
+        for(int i=0;i<11;++i)gate[i]=src.image("objects/BACKST1/00"+std::to_string(59+i));
+        lift=src.image("objects/BACKST1/0029");
+        panel=src.image("objects/BACKST1/0030");
+        // ITEM17.NFS has 5-byte entries, including deliberately blank frames.
+        data=readFile(src.path(src.paths.raw()+"da3/ITEM17.NFS"),1024*1024);
+        require(data.size()==42798 && !std::memcmp(data.data(),"Frames of Sprite V1.2 ",22)
+                && dword(data,22)==1566 && dword(data,26)==5823,formatError);
+        for(int k=473;k<=576;k++) {
+            if(k>555 && k<565)continue;
+            auto &frame=items.frames[k];
+            int n=data[30+5*k];
+            unsigned start=dword(data,31+5*k);
+            require(n<=16 && start<=5823u-n,formatError);
+            for(int j=0;j<n;++j) {
+                size_t at=30+1566*5+6*(start+j);
+                int id=word(data,at),x=int16_t(word(data,at+2)),y=int16_t(word(data,at+4));
+                require(id>=410 && id<=510 && std::abs(x)<=128 && std::abs(y)<=128,formatError);
+                frame.push_back({id,x,y});
+                if(!items.images.count(id))
+                    items.images.emplace(id,src.image("items/ITEM17/0"+std::to_string(id)));
+            }
+        }
+    }
     std::array<Image,6> stairs;
     bool extended() const {return moves[0].extra.enabled();}
     bool stageEnemies=false;
@@ -341,6 +382,7 @@ struct Pack {
         }
         const char *names[]={"CPULV1X","FANLV1X","DISCX",stageEnemies?"BTRANSX":"TRANSX",stageEnemies?"REGISTX":"TRANS2X"};
         for(int i=0;i<5;++i)cast[i].load(src,names[i]);
+        loadEntrance(src);
     }
 };
 }
