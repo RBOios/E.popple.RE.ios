@@ -107,6 +107,20 @@ static void checkControl() {
         assert(third==1 && trial.view.mapIndex==2 && trial.view.hero.heavy);
         assert(trial.view.hero.hp==5 && trial.view.hero.x==138 && !trial.view.passage);
         assert(!trial.view.north && !trial.view.remaining && !trial.view.keyPhase);
+        trial.firstBank();
+        assert(trial.units.size()==2 && trial.guardBank(trial.units[0])==6);
+        assert(trial.units[0].guard.speedX==80 && trial.units[1].guard.speedY==50);
+        trial.view.defeated=2;
+        assert(trial.crossingTick()==EP_STAGE_GAP);
+        trial.view.hero.x=600;trial.control.ground=332;
+        trial.camera={430,1224,0,0};
+        assert(!trial.crossingTick() && trial.view.crossing==3);
+        trial.camera.x=431;
+        assert(trial.crossingTick()==EP_STAGE_AMBUSH && trial.view.enemies==5);
+        for(int i=0;i<26;++i)assert(!trial.crossingTick() && trial.units.empty());
+        assert(!trial.crossingTick() && trial.units.size()==3 && trial.guardBank(trial.units[0])==7);
+        trial.view.defeated=5;
+        assert(trial.crossingTick()==EP_SOUND_PICK && trial.view.complete==1);
         std::puts("Second lift, MAP002 transfer and character retention OK");
         trial.reset();
         assert(!trial.view.upper);
@@ -372,10 +386,15 @@ static void checkRoute(Game &game,const char *root) {
                     if(game.view.hasThird) {
                         assert(game.view.passage==3 && !game.view.complete);
                         step(220,0);
-                        assert(game.view.mapIndex==2 && !game.view.passage && game.units.empty());
+                        assert(game.view.mapIndex==2 && !game.view.passage && game.units.size()==(game.view.hasCrossing?2u:0u));
                         assert(game.view.hero.hp==hp && game.view.hero.heavy==swap);
                         assert(game.view.gateX==102 && game.view.mapHeight==1424);
                         step(180,right);step(1,right|EP_JUMP);step(160,right);
+                        if(game.view.hasCrossing) {
+                            assert(game.control.ground==343 && h.x>260 && h.x<500);
+                            assert(!game.view.complete && game.view.crossing==1 && game.view.enemies==2);
+                            return;
+                        }
                         assert(game.control.ground==343 && h.x>=334);
                     } else assert(game.view.mapIndex==1 && game.view.north==5);
                     assert(game.view.complete==1 && !game.tick(EP_SWAP));
@@ -385,6 +404,32 @@ static void checkRoute(Game &game,const char *root) {
                 assert(game.view.north==3 && game.view.hero.hp==8 && game.view.gateX==30);
                 assert(game.floor.heightAt(172,744,game.layout)==533);
                 west();
+                if(game.view.hasCrossing) {
+                    ep_stage_start_crossing(&game,swap,0);
+                    assert(game.view.crossing==1 && game.view.hero.hp==8 && game.view.hero.heavy==swap);
+                    assert(game.units.size()==2 && game.units[0].x==426 && game.units[1].x==342);
+                    step(510,EP_HIT);step(32,0);
+                    assert(game.view.crossing==2 && game.view.defeated==2 && !game.view.complete);
+                    step(200,right);
+                    int edge=game.view.hero.x;
+                    step(1,right|EP_JUMP);step(90,right);
+                    assert(game.view.hero.x==edge && game.view.crossing==2 && game.control.ground==343);
+                    step(85,left);step(10,0);
+                    step(85,right|EP_TOUCH_RUN);step(1,right|EP_JUMP);step(75,right);
+                    assert(game.view.crossing==3 && game.control.ground==332);
+                    step(49,right);
+                    assert(game.view.crossing==4 && game.view.enemies==5);
+                    step(650,EP_HIT);
+                    assert(game.view.complete==1 && game.view.crossing==5 && game.view.defeated==5);
+                    ep_stage_start_crossing(&game,swap,1);
+                    assert(game.view.crossing==3 && game.view.hero.hp==8 && game.view.defeated==2);
+                    step(105,right);step(650,EP_HIT);
+                    assert(game.view.complete==1 && game.view.defeated==5);
+                    ep_stage_start_crossing(&game,swap,0);
+                    step(1500,0);
+                    assert(game.view.complete==-1);
+                    std::cout<<"MAP002 Tracers, gap, ambush, retry and KO OK"<<std::endl;
+                }
                 std::cout<<"Second lift, exit, checkpoint and "<<(game.view.hasThird?"MAP002 entry":"legacy pack")<<" OK"<<std::endl;
                 ep_stage_start_north(&game,swap);
                 assert(game.view.north==1 && game.view.remaining==16 && !game.battle.spawned);

@@ -136,7 +136,7 @@ struct Source {
         auto p=read(paths.art()+name+".png",32*1024*1024);
         auto [sw,sh]=dimensions(p);
         if(w) {
-            require(w==1280 ? (sw==2560 && sh==1600) : w==6400 ? (sw==12800 && sh==4800) : (sw==3840 && sh==2546),formatError);
+            require(w==1920 ? (sw==3840 && sh==1600) : w==1280 ? (sw==2560 && sh==1600) : w==6400 ? (sw==12800 && sh==4800) : (sw==3840 && sh==2546),formatError);
         } else if(crop.x) {
             require(sw==1920 && sh==1080 && crop.x<=sw && crop.y<=sh &&
                     crop.x>0 && crop.y>0 && crop.x%12==0 && crop.y%12==0,formatError);
@@ -182,7 +182,7 @@ struct Bank {
         require(first>=0 && last<4096 && last>=first,formatError);
         for(int i=first;i<=last;++i) frames.try_emplace(i);
     }
-    void load(Source &src,const std::string &name) {
+    void load(Source &src,const std::string &name,int offset=0) {
         auto data=src.read(src.paths.raw()+("da3/"+name+".MFM"),1024*1024);
         std::map<int,Point> rects;
         if(name=="DISCX") {
@@ -197,7 +197,7 @@ struct Bank {
             }
         }
         for(auto &entry:frames) {
-            entry.second=parse(data,entry.first);
+            entry.second=parse(data,entry.first+offset);
             for(auto part:entry.second) {
                 if(images.count(part.id)) continue;
                 char label[16];
@@ -330,16 +330,25 @@ struct Pack {
     Layout entryLayout;
     Floor entryFloor;
     void loadThird(Source &src) {
-        // The HD pack includes the first 640 x 400 world pixels only,
+        // Load only the 640 or 960 pixel wide entrance strip,
         // starting at Y=1024. Never decode a third full-size board.
-        if(!src.has(src.paths.art()+"stage-maps/MAP002-entry.png"))return;
+        crossing=src.has(src.paths.art()+"stage-maps/MAP002-crossing.png");
+        if(!crossing && !src.has(src.paths.art()+"stage-maps/MAP002-entry.png"))return;
         auto raw=src.paths.raw()+"da5/";
         auto mapData=src.read(raw+"MAP002.DAT",26526);
         require(mapData.size()==26526 && word(mapData,0)==149 && word(mapData,2)==89,formatError);
         entryFloor.load(src.read(raw+"FLOOR2.DAT",371320));
         require(entryFloor.cols==298 && entryFloor.rows==178 && entryFloor.base==300,formatError);
         src.remaining+=1280*800*4+1312*870*4;
-        entry=src.image("stage-maps/MAP002-entry",1280,800);
+        if(crossing) {
+            src.remaining+=640*800*4;
+            entry=src.image("stage-maps/MAP002-crossing",1920,800);
+            // Tracer1.show uses REGISTX frame 1300 plus the action index.
+            cast[6].add(0,53);cast[6].add(75,88);cast[6].add(314,339);
+            cast[6].load(src,"REGISTX",1300);
+            cast[7].add(0,89);cast[7].add(112,123);cast[7].add(539,601);
+            cast[7].load(src,"TRANS2X");
+        } else entry=src.image("stage-maps/MAP002-entry",1280,800);
         entrySky=src.image("backdrops/masters/ST2BACKA",1312,870);
         westPanel=src.image("objects/BACKST1/0031");
         for(int i=0;i<11;++i)entryGate[i]=src.image("objects/BACKST2/00"+std::to_string(46+i));
@@ -392,7 +401,8 @@ struct Pack {
     std::array<Image,6> stairs;
     bool extended() const {return moves[0].extra.enabled();}
     bool stageEnemies=false;
-    Bank cast[6];
+    Bank cast[8];
+    bool crossing=false;
     bool north=false;
     Motion moves[2];
     void load(Source src,Floor &floor) {

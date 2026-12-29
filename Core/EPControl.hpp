@@ -29,7 +29,7 @@ struct Control {
         const Layout &map;
         int limit;
         bool eastOpen=false;
-        int upper=0,north=0;
+        int upper=0,north=0,crossing=0;
         int height(int x,int y) const {
             if(map.second)return floor.heightAt(x,y,map);
             // MAP000 ControlEvent1 closes the approach at row 136. Its
@@ -52,7 +52,13 @@ struct Control {
         const int fy=std::clamp(h.y*256+ry+vy,0,(t.map.height-1)*256);
         auto take=[&](int x,int y) {
             int z=t.support(x/256,y/256);
-            if(t.map.third && (y/256<1352 || y/256>=1398 || z<290))return false;
+            if(t.map.third) {
+                // Only allow a gap crossing in flight after clearing the first bank.
+                if(y/256<1352 || y/256>=1398)return false;
+                if(t.crossing>=3 && x/256<512)return false;
+                if(z<290 && !(air && t.crossing==2 && x/256>=410 && x/256<=610))return false;
+                if(t.crossing==1 && x/256>494)return false;
+            }
             // The player cannot leave an unfinished encounter on a one-way
             // step. Jump arcs over a step still use their usual recovery.
             if(t.north && t.north<3 && (y/256>755 || x/256<(t.north==1?860:804) || z<570))return false;

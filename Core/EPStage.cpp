@@ -21,7 +21,7 @@ using Hero=EPStagePlayer;
 constexpr int SW=EP_STAGE_W, SH=EP_STAGE_H;
 constexpr RGB violet=0xeab3ff, peach=0xff7461;
 int sign(int x) {return (x>0)-(x<0);}
-bool foe(Kind k) { return k==Kind::Diod || k==Kind::Disc || k==Kind::Trans || k==Kind::Stander; }
+bool foe(Kind k) { return k==Kind::Tracer || k==Kind::Diod || k==Kind::Disc || k==Kind::Trans || k==Kind::Stander; }
 
 void verifyRetail(const Bytes &raw) {
     require(raw.size()==1578832,"이 버전의 Popple.exe를 지원하지 않습니다.");
@@ -84,9 +84,13 @@ struct Game {
     }
     bool detailed() const {return pack && pack->extended();}
     bool guardArt(Kind k) const {
-        return pack && pack->stageEnemies && (k==Kind::Trans || k==Kind::Stander);
+        return pack && pack->stageEnemies && (k==Kind::Trans || k==Kind::Stander || k==Kind::Tracer);
     }
-    Control::Terrain terrain(int limit) const {return {floor,layout,limit,view.eastOpen!=0,view.upper,view.north};}
+    int guardBank(const Unit &e) const {
+        if(layout.third)return e.type==Kind::Tracer?6:7;
+        return e.type==Kind::Stander?4:3;
+    }
+    Control::Terrain terrain(int limit) const {return {floor,layout,limit,view.eastOpen!=0,view.upper,view.north,view.crossing};}
     // Use the PC approach rectangle and ground check. The preview skips the
     // script and dialogue between the trigger and the stair installation.
     bool openEast() {
@@ -221,6 +225,12 @@ struct Game {
         const auto &h=view.hero;
         const int z=control.ground;
         if(layout.third) {
+            if(view.crossing==2) {
+                if(h.y>1375 && !control.airborne())return {EP_GUIDE_GAP,{h.x,1368}};
+                return {EP_GUIDE_GAP,{600,h.y}};
+            }
+            if(view.crossing==3)return {EP_GUIDE_APPROACH,{676,1368}};
+            if(view.crossing==4 || (view.crossing==1 && z>=343))return {EP_GUIDE_FIGHT,{}};
             if(h.y<1370 && z<343)return {EP_GUIDE_DESCEND,{h.x,1376}};
             return {EP_GUIDE_LANDING,{334,h.y}};
         }
@@ -270,6 +280,7 @@ struct Game {
         view.hasNext=pack && pack->linked();
         view.hasNorth=pack && pack->north;
         view.hasThird=pack && pack->entry.w!=0;
+        view.hasCrossing=pack && pack->crossing;
         view.mapIndex=layout.third?2:int(layout.second);
         view.guide=upperGuide().hint;
         view.stageEnemies=pack && pack->stageEnemies;
@@ -308,7 +319,7 @@ struct Game {
         const int end=start+h.face*(second?(h.heavy?25:36):18);
         const int top=h.y+int(int8_t(part.y))-control.ground-h.z;
         const int bottom=e.y-floor.heightAt(e.x,e.y,layout);
-        const bool guard=guardArt(e.type),stand=guard && e.type==Kind::Stander;
+        const bool guard=guardArt(e.type),stand=guard && e.guard.stander;
         const int width=prop?30:disc?11:stand?12:16,height=prop?51:disc?39:stand?38:guard?34:48;
         if(prop?(depth<=-8 || depth>=18):std::abs(depth)>=(stand?13:(disc || guard)?16:20))return false;
         return top<bottom && top+(second && h.heavy?22:24)>bottom-height &&
@@ -378,6 +389,7 @@ struct Game {
         if(!arriving) {arrive();return EP_STAGE_ARRIVE;}
         view.passage=0;
         if(layout.third) {
+            if(pack->crossing)firstBank();
             h.face=1;
             control.ground=motion.ground=terrain(layout.width).support(h.x,h.y);
             return 0;
@@ -471,6 +483,63 @@ struct Game {
         view.north=3;view.defeated=16;
         camera={676,198,185,82};
         sync();
+    }
+    void firstBank() {
+        units.clear();
+        view.crossing=1;view.defeated=0;view.enemies=2;
+        // createObjects2 (0x1dbe3, 0x1dc18), velocities in 1/256 px per tick.
+        auto tracer=[&](int x,int y,int vx,int vy) {
+            units.push_back({Kind::Tracer,x,y,5,5});
+            auto &guard=units.back().guard;
+            guard.configure(Kind::Tracer,x);
+            guard.speedX=vx;guard.speedY=vy;
+        };
+        tracer(426,1357,80,60);
+        tracer(342,1372,60,50);
+    }
+    void startCrossing(bool heavy,bool farBank) {
+        startUpper(heavy);
+        arriveThird();
+        view.passage=0;
+        firstBank();
+        auto &h=view.hero;
+        h.x=farBank?600:278;h.y=1370;
+        if(farBank) {
+            units.clear();view.defeated=2;view.crossing=3;
+        }
+        control.ground=motion.ground=terrain(layout.width).support(h.x,h.y);
+        camera={h.x-160,1224,16+(h.x-160)/4,18};
+        sync();
+    }
+    unsigned crossingTick() {
+        auto &h=view.hero;
+        if(!h.hp)return 0;
+        if(view.crossing==1 && view.defeated==2) {
+            view.crossing=2;
+            return EP_STAGE_GAP;
+        }
+        if(view.crossing==2 && !control.airborne() && h.x>=512 && control.ground==332)
+            view.crossing=3;
+        // Control3Stage2 (0x83a60): arm all three slots when the camera
+        // reaches the far bank. Retain the player's HP and active character.
+        if(view.crossing==3 && camera.x>430 && camera.y>1160) {
+            view.crossing=4;view.enemies=5;spawnDelay=27;
+            units.clear();
+            return EP_STAGE_AMBUSH;
+        }
+        if(view.crossing==4 && spawnDelay && !--spawnDelay) {
+            for(Point p:{Point{704,1330},Point{734,1350},Point{722,1378}}) {
+                units.push_back({Kind::Trans,p.x,p.y,4,4});
+                auto &e=units.back();
+                e.guard.configure(e.type,e.x);
+                e.guard.speedX=128;e.guard.speedY=64;
+            }
+        }
+        if(view.crossing==4 && view.defeated==5 && !control.airborne()) {
+            view.crossing=5;view.complete=1;
+            return EP_SOUND_PICK;
+        }
+        return 0;
     }
     unsigned returnTick() {
         auto &h=view.hero;
@@ -589,7 +658,7 @@ struct Game {
             }
         }
         // Keep the closest unengaged group in view until its encounter ends.
-        int limit=layout.third?390:view.north?1190:layout.second?(view.upper==3?1060:550):layout.width-20;
+        int limit=layout.third?(view.crossing?755:390):view.north?1190:layout.second?(view.upper==3?1060:550):layout.width-20;
         for(size_t i=0;i<units.size();++i) {
             const auto &e=units[i];
             if(!foe(e.type) || !e.hp || e.diod.fall)continue;
@@ -725,7 +794,7 @@ struct Game {
                     if(gap>0 && gap<33 && std::abs(floor.heightAt(e.x,e.y,layout)-
                                                     floor.heightAt(other.x,other.y,layout))<=6)blocked=true;
                 }
-                if(e.guard.step(e.x,e.y,e.face,floor,layout,pack->cast[e.guard.stander?4:3],
+                if(e.guard.step(e.x,e.y,e.face,floor,layout,pack->cast[guardBank(e)],
                                 h,control.ground,nearby,blocked))receiveHit(e.face);
                 e.warning=e.guard.warning;
                 continue;
@@ -785,7 +854,8 @@ struct Game {
         }
         if(layout.third) {
             camera.y=std::clamp(camera.y,1024,1224);
-            if(h.hp && !control.airborne() && control.ground>=343 && h.x>=334) {
+            if(view.crossing)ev|=crossingTick();
+            else if(h.hp && !control.airborne() && control.ground>=343 && h.x>=334) {
                 view.complete=1;ev|=EP_SOUND_PICK;
             }
         }
@@ -949,7 +1019,7 @@ struct HDView:PixelCanvas {
             else if(g.guardArt(e.type))frame=e.guard.frame;
             else if(e.warning)frame=disc?250+(28-e.warning):186+(28-e.warning);
             else if(e.stun)frame=disc?504+std::min(14,17-e.stun):398+17-e.stun;
-            actor(e.type==Kind::Diod?5:disc?2:e.type==Kind::Trans?3:4,frame,x,y,e.face,e.flash>6);
+            actor(e.type==Kind::Diod?5:disc?2:g.guardBank(e),frame,x,y,e.face,e.flash>6);
             if(e.hp<e.started || e.warning) {
                 box(x-19,y-103,38,6,ink);
                 box(x-17,y-101,34*e.hp/e.started,2,peach);
@@ -966,7 +1036,7 @@ struct HDView:PixelCanvas {
                 for(int k=0;k<3;k++)pixels[i+k]=uint8_t(pixels[i+k]*(14-fade)/14);
             return;
         }
-        if(g.view.north==1 && !found)return;
+        if((g.view.north==1 || g.view.crossing==4) && !found)return;
         if(g.layout.second && !found) {
             if(g.spawnDelay)goal={246,1138};
             else if(g.view.keyPhase==0)goal={400,1130};
@@ -1283,10 +1353,10 @@ int ep_stage_attach_hd(void *handle,const char *root,EPStagePNG decode,char *err
                 // to the portion of MAP002 provided in this edition.
                 auto &map=pack->entryLayout;
                 map.second=map.third=true;
-                map.slopes=g.layout.slopes;
+                map.slopes=g.layout.slopes;map.patterns=g.layout.patterns;
                 map.min={122,1339};map.max={130,1339};
                 map.view={0,1224};map.gate={102,1344};
-                map.width=640;map.height=1424;
+                map.width=pack->crossing?960:640;map.height=1424;
                 auto &f=pack->entryFloor;
                 require(f.heightAt(122,1339,map)==300 && f.heightAt(334,1376,map)==343,
                         hd::formatError);
@@ -1323,6 +1393,11 @@ void ep_stage_start_next(void *handle) {
     g.reset();
     g.arrive();
     g.sync();
+}
+void ep_stage_start_crossing(void *handle,int heavy,int farBank) {
+    if(!handle)return;
+    auto &g=*static_cast<ep::Game*>(handle);
+    if(g.view.hasCrossing)g.startCrossing(heavy!=0,farBank!=0);
 }
 void ep_stage_start_return(void *handle,int heavy) {
     if(!handle)return;
