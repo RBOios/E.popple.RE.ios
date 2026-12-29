@@ -11,6 +11,25 @@ static void checkControl() {
     };
     for(int y=0;y<1200;y+=8)for(int x=0;x<3200;x+=8)put(x,y,300);
     Control::Terrain t{f,map,3180};
+    const Control::Terrain opened{f,map,3180,true};
+    assert(t.height(2655,1092)==300 && t.height(2656,1092)==900);
+    assert(t.height(2895,1092)==900 && t.height(2896,1092)==300);
+    assert(t.height(2798,1088)==900 && t.height(2798,1096)==300);
+    assert(opened.height(2656,1092)==300 && opened.height(2895,1092)==300);
+    for(int y=1088;y<1104;y++)for(int x=2767;x<=2832;x++)
+        assert(opened.height(x,y)==(x>=2768 && x<2832?339:300));
+    assert(f.heightAt(2798,1092,map)==300);
+    Game gate(map);
+    gate.floor=f;
+    gate.view.hero={2750,1110,0,1,0,0,0,8,0};
+    assert(!gate.openEast());
+    gate.view.hero.x=2751;
+    gate.control.enter(Control::Action::Jump);
+    assert(!gate.openEast());
+    gate.control.enter(Control::Action::Idle);
+    assert(gate.openEast() && !gate.openEast());
+    gate.reset();
+    assert(!gate.view.eastOpen);
     Camera cam{1112,1000,16,70};
     for(int heavy:{0,1}) {
         Control c;
@@ -90,8 +109,22 @@ static void checkControl() {
             assert(c.running() && !c.longJumpReady());
             step(fast);
             assert(c.longJumpReady());
+            int before=h.x;
             step(walk);
-            assert(!c.running() && !c.longJumpReady());
+            assert(!c.running() && !c.longJumpReady() && h.walk==1);
+            assert(h.x==before+(dir==EP_RIGHT?1:-1));
+            step(walk,10);
+            assert(!c.running());
+            // Same tick run release + jump from the touch slide.
+            step(fast,18);
+            assert(step(walk|EP_JUMP)&EP_STAGE_RUN);
+            assert(c.longHop);
+            step(walk,65);
+            assert(!c.airborne() && !c.running() && h.walk);
+            step(fast,8);
+            assert(step(walk|EP_JUMP)&EP_STAGE_RUN);
+            assert(!c.longHop);
+            step(0,65);
             step(fast,17);assert(step(fast|EP_JUMP)&EP_STAGE_RUN);
             assert(!c.longHop && !c.longJumpReady());
             step(0,47);
@@ -103,7 +136,7 @@ static void checkControl() {
             assert(!c.running());
         }
     }
-    std::puts("PC walking, run taps, touch toggle, 17-tick threshold, hops, air strikes, hit-confirm, support and belts OK");
+    std::puts("PC walking, run taps, hold-to-run, release, slide-to-jump, 17-tick threshold, hops, air strikes, hit-confirm, support and belts OK");
 }
 
 static int inspectPNG(const char *,int,int,int,int,int,int,uint8_t *) { return 1; }
@@ -134,9 +167,15 @@ static void checkRoute(Game &game,const char *root) {
     };
     for(bool swap:{false,true}) {
         game.reset();
+        assert(!game.view.eastOpen);
+        int openings=0;
         game.tick(swap?EP_SWAP:0);
         for(auto [n,keys]:route)for(int i=0;i<n;++i){
-            game.tick(keys);
+            if(game.tick(keys)&EP_STAGE_STAIRS) {
+                ++openings;
+                assert(game.view.hero.x>=2751 && !game.control.airborne());
+                assert(game.terrain(3180).height(2798,1092)==339);
+            }
             assert(game.pack->cast[swap].frames.count(game.heroFrame()));
             for(auto &e:game.units) {
                 if(e.type==Kind::Disc)assert(game.pack->cast[2].frames.count(e.disc.frame));
@@ -144,9 +183,9 @@ static void checkRoute(Game &game,const char *root) {
             }
         }
         assert(game.view.complete==1 && game.view.remaining==0 && game.view.hero.hp>0);
+        assert(openings==1 && game.view.eastOpen);
         std::cout<<"MAP000 HD "<<(swap?"Max":"Min")<<" gate at "<<game.view.tick<<" ticks, hp "<<game.view.hero.hp<<std::endl;
-        // Reproduce the second gap on the actual floor. A single held
-        // direction with the assist switched on must work from a standstill.
+        // Reproduce a two-thumb slide at the second gap on the actual floor.
         game.reset();
         assert(!game.view.runs && !game.view.longJumps && !game.view.shortJumps);
         game.tick(swap?EP_SWAP:0);
@@ -163,11 +202,18 @@ static void checkRoute(Game &game,const char *root) {
         assert(game.view.running && !game.view.longJumpReady);
         game.tick(run);
         assert(game.view.longJumpReady && game.view.runs==1);
-        assert(game.tick(run|EP_JUMP)&EP_STAGE_RUN);
+        assert(game.tick(EP_RIGHT|EP_TOUCH_MOVE|EP_JUMP)&EP_STAGE_RUN);
         assert(!game.view.longJumpReady && game.view.hop==2 && game.view.longJumps==1 && !game.view.shortJumps);
         for(int i=0;i<65;++i)game.tick(0);
         assert(game.view.hero.x>=2664 && !game.control.airborne() && !game.view.running && !game.view.hop);
-        std::cout<<"Single-press touch run "<<(swap?"Max":"Min")<<" 2567,1127 -> "
+        std::cout<<"Held run to A slide "<<(swap?"Max":"Min")<<" 2567,1127 -> "
                  <<game.view.hero.x<<","<<game.view.hero.y<<std::endl;
+        assert(!game.view.eastOpen);
+        int sound=0;
+        for(int i=0;i<80;i++) {
+            if(game.tick(EP_RIGHT|EP_TOUCH_MOVE)&EP_STAGE_STAIRS)++sound;
+            assert(!game.view.running);
+        }
+        assert(sound==1 && game.view.eastOpen && game.view.runs==1);
     }
 }

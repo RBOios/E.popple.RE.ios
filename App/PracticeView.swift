@@ -119,6 +119,7 @@ private final class PracticeSession: ObservableObject {
     }
 
     func close() {
+        touchRun.cancelGesture()
         SessionLog.record("타이틀 닫기")
         music?.stop()
         music = nil
@@ -263,18 +264,19 @@ private final class PracticeSession: ObservableObject {
             if buttons.insert(key).inserted { pending.insert(key) }
         } else { buttons.remove(key) }
     }
-    func steer(_ keys: Set<PadKey>, at timestamp: TimeInterval) {
+    func steer(_ keys: Set<PadKey>) {
         let next = buttons.subtracting(directions).union(keys)
         guard page == .playing, next != buttons else { return }
-        if supportsRun {
-            let horizontal = (keys.contains(.right) ? 1 : 0) - (keys.contains(.left) ? 1 : 0)
-            touchRun.steer(horizontal: horizontal, at: timestamp)
-        }
         buttons = next
     }
-    func toggleRun() {
+    func dragRun(_ location: CGPoint, in pad: ActionDiamond) {
         guard page == .playing, supportsRun else { return }
-        touchRun.toggle()
+        if touchRun.drag(location, in: pad) && !buttons.isDisjoint(with: [.left, .right]) {
+            pending.insert(.a)
+        }
+    }
+    func releaseRun() {
+        touchRun.cancelGesture()
     }
     private func bits(_ keys: Set<PadKey>) -> UInt32 {
         var n: UInt32 = 0
@@ -285,9 +287,9 @@ private final class PracticeSession: ObservableObject {
         if keys.contains(.a)     { n |= UInt32(EP_JUMP) }
         if keys.contains(.x)     { n |= UInt32(EP_HIT) }
         if keys.contains(.b)     { n |= UInt32(EP_SWAP) }
-        if supportsRun && touchRun.moving {
+        if supportsRun && !buttons.isDisjoint(with: [.left, .right]) {
             n |= UInt32(EP_TOUCH_MOVE)
-            if touchRun.requestsRun { n |= UInt32(EP_TOUCH_RUN) }
+            if touchRun.held { n |= UInt32(EP_TOUCH_RUN) }
         }
         return n
     }
@@ -354,6 +356,10 @@ private final class PracticeSession: ObservableObject {
                 accumulated -= step
             }
             if events & UInt32(EP_STAGE_DAMAGE) != 0 { sound("HITH") }
+            if events & UInt32(EP_STAGE_STAIRS) != 0 {
+                sound("EXPLODE")
+                SessionLog.record("MAP000 · 동쪽 계단 열림")
+            }
             if events & UInt32(EP_STAGE_BREAK) != 0 { sound("ENEMYDIE") }
             if events & UInt32(EP_SOUND_PICK) != 0 { sound("PICKGEM") }
             else if events & UInt32(EP_SOUND_HIT) != 0 {
@@ -370,6 +376,7 @@ private final class PracticeSession: ObservableObject {
             if (inStage && state.complete != 0) || (!inStage && game.score == Int32(EP_GOAL)) {
                 logMovement()
                 SessionLog.record(inStage ? "MAP000 완료 · 처치 \(state.defeated)" : "연습 완료")
+                touchRun.cancelGesture()
                 page = .complete
                 music?.pause()
             }
@@ -384,6 +391,7 @@ struct PracticeView: View {
     @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @StateObject private var session = PracticeSession()
+    @GestureState private var runContact = false
     private let clock = Timer.publish(every: 1.0/60, on: .main, in: .common).autoconnect()
     private let amber = Color(red: 1, green: 0.77, blue: 0.29)
     private let navy = Color(red: 0.038, green: 0.045, blue: 0.105)
@@ -567,16 +575,21 @@ struct PracticeView: View {
         if session.stage?.hd == true {
             let hero = session.state.hero
             if session.state.pcMotion != 0 {
+                if hero.x >= 2664 && hero.y >= 1088 && session.state.eastOpen == 0 {
+                    return "오른쪽으로 더 가면 계단이 열려요"
+                }
                 if session.state.hop == 2 { return "멀리뛰기" }
                 if session.state.hop == 1 { return "짧은 도약  ·  다음엔 준비 완료 후 A" }
-                if jumpReady { return "멀리뛰기 준비 완료  ·  발판 끝에서 A" }
-                if session.state.running != 0 { return "달리기 중  ·  방향을 유지하세요" }
+                if jumpReady {
+                    return session.touchRun.held ? "멀리뛰기 준비 완료  ·  끝에서 A로 밀기" : "멀리뛰기 준비 완료  ·  끝에서 A"
+                }
+                if session.state.running != 0 { return "달리기 중  ·  발판 끝에서 A로 점프" }
                 if hero.x >= 2664 && hero.y >= 1104 { return "화살표를 따라 계단 앞에서 ↑ + A" }
                 if hero.x >= 2664 && hero.y >= 1088 { return "↑ + A로 다음 단 올라가기" }
                 if hero.x >= 2270 && hero.x < 2664 {
-                    return session.touchRun.enabled ? "→ 유지  ·  준비 완료가 뜨면 끝에서 A" : "파란 달리기 버튼 → 방향 유지  ·  끝에서 A"
+                    return session.touchRun.held ? "→ 유지  ·  준비 완료가 뜨면 끝에서 A" : "→ 방향과 달리기를 꾹 누르세요"
                 }
-                if hero.x < 1288 { return "발판 끝에서 → + A  ·  파란 버튼으로 달리기" }
+                if hero.x < 1288 { return "발판 끝에서 → + A  ·  달리기는 꾹 누르기" }
                 if session.state.phase == 2 && hero.y >= 992 { return "가운데 높은 단을 밟고 ↑ + A" }
             }
             if hero.x >= 2664 && hero.y >= 1088 { return "위쪽으로 이동하며 A로 올라가기" }
@@ -612,8 +625,8 @@ struct PracticeView: View {
             var set = Set<PadKey>()
             if abs(dx)>threshold { set.insert(dx>0 ? .right : .left) }
             if abs(dy)>threshold { set.insert(dy>0 ? .down : .up) }
-            session.steer(set, at: event.time.timeIntervalSinceReferenceDate)
-        }.onEnded { event in session.steer([], at: event.time.timeIntervalSinceReferenceDate) })
+            session.steer(set)
+        }.onEnded { _ in session.steer([]) })
         .accessibilityLabel("이동")
     }
     @ViewBuilder
@@ -641,27 +654,38 @@ struct PracticeView: View {
     }
 
     private func runButton(_ pad: ActionDiamond) -> some View {
-        let on = session.touchRun.enabled
+        let on = session.touchRun.held
         let d = pad.diameter
-        return Button { session.toggleRun() } label: {
-            VStack(spacing: 1) {
-                Image(systemName: on ? "checkmark" : "figure.run")
-                    .font(.system(size: d * 0.30, weight: .bold))
-                Text("달리기").font(.system(size: d * 0.225, weight: .heavy))
-            }
-            .frame(width: d, height: d)
-            .foregroundStyle(on ? Color.black : Color.white)
-            .background(on ? Color(red: 0.58, green: 0.80, blue: 1) :
-                            Color(red: 0.19, green: 0.32, blue: 0.68), in: Circle())
-            .overlay(Circle().strokeBorder(on ? Color.white : Color.white.opacity(0.35),
-                                           lineWidth: on ? 3 : 1))
-            .frame(width: pad.target, height: pad.target)
-            .contentShape(Circle())
+        return VStack(spacing: 1) {
+            Image(systemName: "figure.run")
+                .font(.system(size: d * 0.30, weight: .bold))
+            Text("달리기").font(.system(size: d * 0.225, weight: .heavy))
         }
-        .buttonStyle(.plain)
+        .frame(width: d, height: d)
+        .foregroundStyle(on ? Color.black : Color.white)
+        .background(on ? Color(red: 0.58, green: 0.80, blue: 1) :
+                        Color(red: 0.19, green: 0.32, blue: 0.68), in: Circle())
+        .overlay(Circle().strokeBorder(on ? Color.white : Color.white.opacity(0.35),
+                                       lineWidth: on ? 3 : 1))
+        .scaleEffect(on ? 0.94 : 1)
+        .frame(width: pad.target, height: pad.target)
+        .contentShape(Circle())
+        .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .local)
+            .updating($runContact) { _, active, _ in active = true }
+            .onChanged { value in session.dragRun(value.location, in: pad) }
+            .onEnded { value in
+                session.dragRun(value.location, in: pad)
+                session.releaseRun()
+            })
+        .onChange(of: runContact) { active in
+            if !active { session.releaseRun() }
+        }
+        .onDisappear { session.releaseRun() }
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel("달리기")
-        .accessibilityValue(Text(on ? "켬" : "끔"))
-        .accessibilityHint("켜면 좌우 방향을 누르는 동안 달립니다")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityValue(Text(on ? "누르는 중" : "대기"))
+        .accessibilityHint("누른 채 좌우로 이동하세요. 점프 버튼으로 밀면 뛰어오릅니다.")
     }
 
     private func action(_ key: PadKey, _ label: String, _ color: Color,

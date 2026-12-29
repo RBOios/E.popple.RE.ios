@@ -72,7 +72,17 @@ struct Game {
     bool guardArt(Kind k) const {
         return pack && pack->stageEnemies && (k==Kind::Trans || k==Kind::Stander);
     }
-    Control::Terrain terrain(int limit) const {return {floor,layout,limit};}
+    Control::Terrain terrain(int limit) const {return {floor,layout,limit,view.eastOpen!=0};}
+    // Use the PC approach rectangle and ground check. The preview skips the
+    // script and dialogue between the trigger and the stair installation.
+    bool openEast() {
+        const auto &h=view.hero;
+        if(view.eastOpen || control.airborne() || h.z || !h.hp ||
+           h.x<2751 || h.x>=3100 || h.y<1091 || h.y>=1200)return false;
+        view.eastOpen=1;
+        control.ground=terrain(layout.width).support(h.x,h.y);
+        return true;
+    }
     struct MotionState {
         int air=-1,ground=300,jumpScale=1,chain=0,attack=0,window=0;
         Point launch;
@@ -200,7 +210,7 @@ struct Game {
     }
     int project(int x,int y) const {
         if(!view.hasFloor) return y;
-        int z=floor.heightAt(x,y,layout);
+        int z=detailed()?terrain(layout.width).height(x,y):floor.heightAt(x,y,layout);
         return y+std::clamp(floor.base-z,-360,160);
     }
     // Provisional corridor when the release contains no standalone FLOOR0.DAT.
@@ -317,6 +327,7 @@ struct Game {
                 if(ev&EP_SOUND_SWING)swing=(swing+1)%100000;
                 active=control.active;
             }
+            if(openEast())ev|=EP_STAGE_STAIRS;
             motion.ground=control.ground;
             motion.air=control.airborne()?control.age:-1;
         } else if(pack) moveHD(dx,dy,limit);
@@ -497,7 +508,7 @@ struct HDView:PixelCanvas {
         std::memset(pixels,255,W*H*4);
         blit(pack.sky,-2*g.camera.backX,-2*g.camera.backY);
         blit(pack.map,-2*cx,-2*cy);
-        if(pack.extended()) {
+        if(pack.extended() && g.view.eastOpen) {
             const Point stairs[]={{2767,1049},{2768,1077},{2788,1048},{2788,1077},{2809,1048},{2809,1077}};
             for(int i:{0,2,4,1,3,5})
                 blit(pack.stairs[i],2*(stairs[i].x-cx),2*(stairs[i].y-cy));
@@ -560,7 +571,7 @@ struct HDView:PixelCanvas {
         if((std::abs(dx)>68 || std::abs(dy)>20 || !found) && !g.view.complete) {
             if(h.x<2580 && dx>160)dy=1130-h.y;
             if(h.x>=2664 && h.y>=1088){
-                dx=pack.extended() && h.y>=1104?2798-h.x:0;
+                dx=pack.extended() && (!g.view.eastOpen || h.y>=1104)?2798-h.x:0;
                 dy=std::abs(dx)>22?0:-100;
             }
             double a=std::atan2(dy,dx);

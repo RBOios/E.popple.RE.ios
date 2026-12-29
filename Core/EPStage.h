@@ -15,12 +15,12 @@ typedef struct {
     int gateX, gateY;
     int pcMotion, running, longJumpReady, hop; // 0 none, 1 short, 2 long
     int runs, shortJumps, longJumps;
-    int stageEnemies;
+    int stageEnemies,eastOpen;
 } EPStageState;
 // Touch flags supplement a horizontal direction. Hardware pads use the
 // original direction edges, independent of the touch gesture recognizer.
 enum { EP_TOUCH_MOVE=128, EP_TOUCH_RUN=256 };
-enum { EP_STAGE_W=320, EP_STAGE_H=200, EP_STAGE_DAMAGE=32, EP_STAGE_BREAK=64, EP_STAGE_RUN=128, EP_STAGE_MEDIUM=256, EP_STAGE_HEAVY=512, EP_STAGE_FINISH=1024 };
+enum { EP_STAGE_W=320, EP_STAGE_H=200, EP_STAGE_DAMAGE=32, EP_STAGE_BREAK=64, EP_STAGE_RUN=128, EP_STAGE_MEDIUM=256, EP_STAGE_HEAVY=512, EP_STAGE_FINISH=1024, EP_STAGE_STAIRS=2048 };
 void *ep_stage_open(const char *play, char *error, int capacity);
 // Decoder is called synchronously while opening the optional folder. It writes
 // top-down premultiplied RGBA, cropping the upper-left source rectangle first.

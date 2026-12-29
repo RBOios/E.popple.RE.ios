@@ -1,39 +1,35 @@
-/// Recognize contacts on the input event timeline, even when the first
-/// press AND release happen between two 60 Hz game updates.
+import Foundation
+
+/// A contact starts on the left button. Sliding directly to A transfers
+/// that contact to one jump, without leaving a run request after landing.
 struct TouchRun {
-    private var previous = 0
-    private var firstDirection = 0
-    private var firstTime = 0.0
-    private var repeated = false
-    private(set) var enabled = false
+    private enum Phase { case idle, held, finished }
+    private var phase = Phase.idle
+    var held: Bool { phase == .held }
 
-    var moving: Bool { previous != 0 }
-    var requestsRun: Bool { moving && (enabled || repeated) }
-
-    mutating func steer(horizontal: Int, at seconds: Double) {
-        guard horizontal != previous else { return }
-        let released = previous == 0
-        previous = horizontal
-        repeated = false
-        guard moving else { return }
-        if released && horizontal == firstDirection && seconds >= firstTime && seconds <= firstTime + 0.35 {
-            repeated = true
-            firstDirection = 0
-        } else {
-            firstTime = seconds
-            firstDirection = horizontal
+    mutating func drag(_ location: CGPoint, in pad: ActionDiamond) -> Bool {
+        guard phase != .finished else { return false }
+        let radius = pad.target / 2
+        let x = location.x - radius
+        let y = location.y - radius
+        let offset = pad.radiusFromCenter
+        if x*x + y*y <= radius*radius {
+            phase = .held
+            return false
         }
+        guard held else { return false }
+        let dx = x - offset, dy = y - offset
+        if dx*dx + dy*dy <= radius*radius {
+            phase = .finished
+            return true
+        }
+        // Bridge only the narrow gap toward A. Leaving in any other
+        // direction cancels the hold, including a drag toward X or B.
+        if x < 0 || y < 0 || x+y > 2*offset || abs(x-y) > radius {
+            phase = .finished
+        }
+        return false
     }
 
-    mutating func toggle() {
-        enabled.toggle()
-        firstDirection = 0
-        repeated = false
-    }
-
-    mutating func cancelGesture() {
-        previous = 0
-        firstDirection = 0
-        repeated = false
-    }
+    mutating func cancelGesture() { phase = .idle }
 }

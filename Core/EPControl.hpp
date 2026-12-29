@@ -28,10 +28,12 @@ struct Control {
         const Floor &floor;
         const Layout &map;
         int limit;
+        bool eastOpen=false;
         int height(int x,int y) const {
-            // Open stairs in the MAP000 preview, equivalent to the cleared
-            // event branch. Keep the original floor file immutable.
-            if(x>=2768 && x<2832 && y>=1088 && y<1104)return 339;
+            // MAP000 ControlEvent1 closes the approach at row 136. Its
+            // sequel clears that row and installs the two rows of steps.
+            if(eastOpen && x>=2768 && x<2832 && y>=1088 && y<1104)return 339;
+            if(x>=2656 && x<2896 && y>=1088 && y<1096)return eastOpen?300:900;
             return floor.heightAt(x,y,map);
         }
         int support(int x,int y) const {
@@ -182,6 +184,19 @@ struct Control {
             chainTime=hit?12:0;
             enter(Action::Idle);
         }
+        const bool touch=input&EP_TOUCH_MOVE;
+        const bool fast=touch && (input&EP_TOUCH_RUN);
+        if(touch)tapDir=0;
+        if(running() && touch && !fast) {
+            // A slide from run to A releases the button and presses jump in
+            // the same tick. Take off with the distance already earned.
+            if(dx==h.face && (edge&EP_JUMP)) {
+                beginJump(h);
+                return EP_SOUND_JUMP|EP_STAGE_RUN;
+            }
+            // Keep moving at walking speed on the actual release tick.
+            enter(dy<0?Action::Up:Action::Walk);
+        }
         if(!h.punch && (edge&EP_JUMP) && !running()) {
             beginJump(h);return EP_SOUND_JUMP;
         }
@@ -202,11 +217,8 @@ struct Control {
         }
         if(chainTime)--chainTime;
         const int vy=h.heavy?160:192;
-        const bool touch=input&EP_TOUCH_MOVE;
-        const bool fast=touch && (input&EP_TOUCH_RUN);
-        if(touch)tapDir=0;
         if(running()) {
-            if(dx!=h.face || (touch && !fast)) {enter(Action::Idle);h.walk=0;return 0;}
+            if(dx!=h.face) {enter(Action::Idle);h.walk=0;return 0;}
             frame=(h.heavy?120:124)+age%(h.heavy?32:23);
             move(h,t,dx*(h.heavy?640:768),dy*vy/2);
             if(edge&EP_JUMP) {beginJump(h);return EP_SOUND_JUMP|EP_STAGE_RUN;}

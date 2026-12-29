@@ -10,6 +10,7 @@ struct TouchRunTest {
                          CGSize(width: h - 100, height: w - 28)] {
                 let layout = PlayLayout(size: size, stage: true, canRun: true)
                 let pad = layout.diamond!
+                checkHold(pad)
                 precondition(pad.target >= 44 && pad.radiusFromCenter * CGFloat(2).squareRoot() > pad.target)
                 precondition(layout.sceneWidth >= 220)
                 let sceneHeight: CGFloat = layout.sceneWidth / layout.ratio
@@ -30,42 +31,39 @@ struct TouchRunTest {
             }
         }
         print("Diamond layout passed for 27 screen sizes and safe areas")
-        for dir in [-1, 1] {
-            var stick = TouchRun()
-            precondition(!stick.enabled && !stick.moving && !stick.requestsRun)
-            stick.steer(horizontal: dir, at: 1.000)
-            stick.steer(horizontal: 0, at: 1.006)
-            stick.steer(horizontal: dir, at: 1.310)
-            precondition(stick.requestsRun)
-            stick.steer(horizontal: dir, at: 2.000)
-            precondition(stick.requestsRun)
-            stick.steer(horizontal: 0, at: 2.050)
-            precondition(!stick.requestsRun)
-            stick.steer(horizontal: dir, at: 3)
-            stick.steer(horizontal: dir, at: 3.32)
-            stick.steer(horizontal: 0, at: 3.34)
-            stick.steer(horizontal: dir, at: 3.36)
-            precondition(!stick.requestsRun)
-            stick.steer(horizontal: 0, at: 3.37)
-            stick.steer(horizontal: -dir, at: 3.40)
-            precondition(!stick.requestsRun)
-            stick.cancelGesture()
-            stick.steer(horizontal: -dir, at: 3.50)
-            precondition(!stick.requestsRun)
-            stick.toggle()
-            precondition(stick.requestsRun)
-            stick.cancelGesture()
-            precondition(stick.enabled && !stick.requestsRun)
-            stick.steer(horizontal: dir, at: 5)
-            precondition(stick.requestsRun)
-            stick.toggle()
-            precondition(!stick.enabled && !stick.requestsRun && stick.moving)
-            stick.cancelGesture()
-            stick.steer(horizontal: dir, at: 10)
-            stick.steer(horizontal: 0, at: 10.13)
-            stick.steer(horizontal: dir, at: 10.35)
-            precondition(stick.requestsRun)
+        print("Hold to run passed for release, cancellation, repeated taps and one jump per slide")
+    }
+
+    static func checkHold(_ pad: ActionDiamond) {
+        let r = pad.target / 2
+        let d = pad.radiusFromCenter
+        let center = CGPoint(x: r, y: r)
+        let jump = CGPoint(x: r+d, y: r+d)
+        let gap = CGPoint(x: r+d/2, y: r+d/2)
+        var run = TouchRun()
+        precondition(!run.held)
+        for _ in 0..<2 {
+            precondition(!run.drag(center, in: pad) && run.held)
+            run.cancelGesture()
+            precondition(!run.held)
         }
-        print("Touch run passed for both directions, fast release, timeout, pause and toggle")
+        for _ in 0..<60 {
+            precondition(!run.drag(center, in: pad) && run.held)
+        }
+        precondition(!run.drag(gap, in: pad) && run.held)
+        precondition(run.drag(jump, in: pad) && !run.held)
+        precondition(!run.drag(jump, in: pad) && !run.held)
+        precondition(!run.drag(center, in: pad) && !run.held)
+        run.cancelGesture()
+        for outside in [CGPoint(x: r+2*d, y: r), CGPoint(x: r+d, y: r-d),
+                        CGPoint(x: -10, y: r), CGPoint(x: r, y: r*3)] {
+            precondition(!run.drag(center, in: pad) && run.held)
+            precondition(!run.drag(outside, in: pad) && !run.held)
+            precondition(!run.drag(jump, in: pad))
+            run.cancelGesture()
+        }
+        precondition(!run.drag(center, in: pad))
+        run.cancelGesture()
+        precondition(!run.held && !run.drag(jump, in: pad))
     }
 }
