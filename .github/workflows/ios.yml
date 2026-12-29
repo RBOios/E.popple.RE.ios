@@ -12,7 +12,7 @@ on:
           - macos-15-intel
           - macos-15
   push:
-    branches: [port/0.7.4]
+    branches: [main, master]
 
 permissions:
   contents: read
@@ -54,25 +54,3 @@ jobs:
           if-no-files-found: error
           retention-days: 14
           compression-level: 0
-
-  previous-builds:
-    name: Retain the verified replacement
-    needs: ios
-    if: github.event_name == 'push' && github.ref == 'refs/heads/port/0.7.4' && github.run_attempt == 1
-    runs-on: ubuntu-latest
-    timeout-minutes: 6
-    permissions:
-      actions: write
-    steps:
-      - name: Retire previous run only after verifying the new artifact
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          repo="repos/RBOios/E.popple.RE.ios/actions/runs"
-          test "$GITHUB_REPOSITORY" = 'RBOios/E.popple.RE.ios'
-          test "$(gh api "$repo/$GITHUB_RUN_ID/artifacts" --jq '[.artifacts[] | select(.name == "EPPort-iOS" and .expired == false and .size_in_bytes > 0)] | length')" = 1
-          if [[ "$(gh api "$repo" --jq '[.workflow_runs[] | select(.id == 52565629060 and .workflow_id == 470388195 and .run_number == 23 and .head_sha == "232f1c2f3ad9657f8fec61c9641d2b1f17467bfd" and .status == "completed")] | length')" == 1 ]]; then
-            gh api --method DELETE "$repo/52565629060"
-          fi
