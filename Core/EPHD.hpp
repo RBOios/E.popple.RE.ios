@@ -1,13 +1,15 @@
 #pragma once
 #include "EPStage.h"
 #include "EPMap.hpp"
+#include "EPPak.hpp"
+#include <memory>
 #include <cstdio>
 #include <cstring>
 #include <sstream>
 
 namespace ep::hd {
 constexpr auto formatError="HD 팩의 동작표 또는 이미지 규격을 확인하세요.";
-constexpr auto missing="HD 팩에 필요한 파일이 없습니다. assets와 images가 있는 폴더 또는 Popple-iOS-Port를 선택하세요.";
+constexpr auto missing="필요한 HD 자료가 없습니다. EP Port용 PAK 파일이나 HD 폴더를 선택하세요.";
 // Always resolve both trees from one grant. Never climb out of the picker root.
 struct Paths {
     std::string assets, resources;
@@ -83,23 +85,32 @@ struct Image {
 struct Source {
     fs::path root;
     EPStagePNG decode;
-    Paths paths=identify(root);
+    std::unique_ptr<Pak> pak;
+    Paths paths;
     size_t remaining=112*1024*1024;
-    // All names are fixed in the reader or integer indices from bounded tables.
-    fs::path path(const std::string &name) const {
+    Source(const fs::path &selected,EPStagePNG reader):root(selected),decode(reader) {
+        if(fs::is_regular_file(fs::symlink_status(root))) {
+            pak=std::make_unique<Pak>(root);
+            paths={"assets/assets/","images/ImageResources/"};
+            require(has(paths.raw()+"da5/FLOOR0.DAT") && has(paths.raw()+"da3/CPULV1X.MFM") &&
+                    has(paths.art()+"stage-maps/MAP000.png"),missing);
+        } else paths=identify(root);
+    }
+    bool has(const std::string &name) const {
+        return pak?pak->has(name):!regular(root,name).empty();
+    }
+    Bytes read(const std::string &name,size_t limit) const {
+        if(pak)return pak->read(name,limit);
         auto p=regular(root,name);
         require(!p.empty(),missing);
-        return p;
+        return readFile(p,limit);
     }
     std::istringstream lines(const std::string &name) const {
-        auto data=readFile(path(name),1024*1024);
+        auto data=read(name,1024*1024);
         return std::istringstream(std::string(data.begin(),data.end()));
     }
-    static Point dimensions(const fs::path &p) {
-        std::array<uint8_t,24> hdr{};
-        std::ifstream f(p,std::ios::binary);
-        require(fs::file_size(p)<=32*1024*1024 && f.read((char*)hdr.data(),24) &&
-            !std::memcmp(hdr.data(),"\211PNG\r\n\032\n\0\0\0\rIHDR",16),formatError);
+    static Point dimensions(const Bytes &hdr) {
+        require(hdr.size()>=24 && !std::memcmp(hdr.data(),"\211PNG\r\n\032\n\0\0\0\rIHDR",16),formatError);
         auto dim=[&](int i){
             require(!hdr[i] && !hdr[i+1],formatError);
             return hdr[i+2]*256+hdr[i+3];
@@ -107,8 +118,8 @@ struct Source {
         return {dim(16),dim(20)};
     }
     Image fitted(const std::string &name) {
-        const auto low=path(paths.assets+"png/sprites/"+name+".png");
-        const auto high=path(paths.art()+"characters/"+name+".png");
+        const auto low=read(paths.assets+"png/sprites/"+name+".png",1024*1024);
+        const auto high=read(paths.art()+"characters/"+name+".png",32*1024*1024);
         auto [w,h]=dimensions(low);
         auto [sw,sh]=dimensions(high);
         require(w>0 && h>0 && w<=128 && h<=128 && sw==1920 && sh==1080,formatError);
@@ -116,13 +127,13 @@ struct Source {
         require(remaining>=bytes,formatError);
         remaining-=bytes;
         Image mask{w,h,Bytes(bytes/4)},canvas{sw,sh,Bytes(4*sw*sh)},out{2*w,2*h,Bytes(bytes)};
-        require(decode(low.c_str(),w,h,0,0,w,h,mask.pixels.data())==1 &&
-                decode(high.c_str(),sw,sh,0,0,sw,sh,canvas.pixels.data())==1,formatError);
+        require(decode(low.data(),int(low.size()),w,h,0,0,w,h,mask.pixels.data())==1 &&
+                decode(high.data(),int(high.size()),sw,sh,0,0,sw,sh,canvas.pixels.data())==1,formatError);
         out.fit(mask,canvas);
         return out;
     }
     Image image(const std::string &name,int w=0,int h=0,Point crop={}) {
-        auto p=path(paths.art()+name+".png");
+        auto p=read(paths.art()+name+".png",32*1024*1024);
         auto [sw,sh]=dimensions(p);
         if(w) {
             require(w==1280 ? (sw==2560 && sh==1600) : w==6400 ? (sw==12800 && sh==4800) : (sw==3840 && sh==2546),formatError);
@@ -138,7 +149,7 @@ struct Source {
         require(bytes>0 && remaining>=bytes,formatError);
         remaining-=bytes;
         Image out{w,h,Bytes(bytes)};
-        require(decode(p.c_str(),sw,sh,crop.x,crop.y,w,h,out.pixels.data())==1,
+        require(decode(p.data(),int(p.size()),sw,sh,crop.x,crop.y,w,h,out.pixels.data())==1,
                 "HD 팩의 PNG를 읽지 못했습니다. 파일이 기기에 다운로드되었는지 확인하세요.");
         return out;
     }
@@ -172,7 +183,7 @@ struct Bank {
         for(int i=first;i<=last;++i) frames.try_emplace(i);
     }
     void load(Source &src,const std::string &name) {
-        auto data=readFile(src.path(src.paths.raw()+("da3/"+name+".MFM")),1024*1024);
+        auto data=src.read(src.paths.raw()+("da3/"+name+".MFM"),1024*1024);
         std::map<int,Point> rects;
         if(name=="DISCX") {
             auto input=src.lines(src.paths.resources+"docs/monster-render.tsv");
@@ -227,7 +238,7 @@ struct ExtraMotion {
     bool enabled() const {return !shortFrames.empty();}
     void load(Source &src,Bank &bank,bool fan) {
         auto file=src.paths.meta()+"native-run-jump.txt";
-        if(regular(src.root,file).empty())return; // compact 0.5 pack
+        if(!src.has(file))return; // compact 0.5 pack
         std::string who=fan?"fan":"cpu",row;
         std::map<std::string,std::string> fields;
         auto input=src.lines(file);
@@ -321,11 +332,11 @@ struct Pack {
     void loadThird(Source &src) {
         // The HD pack includes the first 640 x 400 world pixels only,
         // starting at Y=1024. Never decode a third full-size board.
-        if(regular(src.root,src.paths.art()+"stage-maps/MAP002-entry.png").empty())return;
+        if(!src.has(src.paths.art()+"stage-maps/MAP002-entry.png"))return;
         auto raw=src.paths.raw()+"da5/";
-        auto mapData=readFile(src.path(raw+"MAP002.DAT"),26526);
+        auto mapData=src.read(raw+"MAP002.DAT",26526);
         require(mapData.size()==26526 && word(mapData,0)==149 && word(mapData,2)==89,formatError);
-        entryFloor.load(readFile(src.path(raw+"FLOOR2.DAT"),371320));
+        entryFloor.load(src.read(raw+"FLOOR2.DAT",371320));
         require(entryFloor.cols==298 && entryFloor.rows==178 && entryFloor.base==300,formatError);
         src.remaining+=1280*800*4+1312*870*4;
         entry=src.image("stage-maps/MAP002-entry",1280,800);
@@ -337,10 +348,10 @@ struct Pack {
     void loadEntrance(Source &src) {
         // Optional expansion. Decode while the security-scoped grant is live.
         // One more 6400x2400 surface, then swap the two without copying.
-        if(!stageEnemies || regular(src.root,src.paths.raw()+"da5/MAP001.DAT").empty())return;
-        auto data=readFile(src.path(src.paths.raw()+"da5/MAP001.DAT"),30004);
+        if(!stageEnemies || !src.has(src.paths.raw()+"da5/MAP001.DAT"))return;
+        auto data=src.read(src.paths.raw()+"da5/MAP001.DAT",30004);
         require(word(data,0)==200 && word(data,2)==75 && data.size()==30004,formatError);
-        otherFloor.load(readFile(src.path(src.paths.raw()+"da5/FLOOR1.DAT"),420012));
+        otherFloor.load(src.read(src.paths.raw()+"da5/FLOOR1.DAT",420012));
         require(otherFloor.cols==400 && otherFloor.rows==150 && otherFloor.base==300,formatError);
         initialFloor=otherFloor.data;
         src.remaining+=6400*2400*4;
@@ -349,10 +360,10 @@ struct Pack {
         lift=src.image("objects/BACKST1/0029");
         panel=src.image("objects/BACKST1/0030");
         // ITEM17.NFS has 5-byte entries, including deliberately blank frames.
-        data=readFile(src.path(src.paths.raw()+"da3/ITEM17.NFS"),1024*1024);
+        data=src.read(src.paths.raw()+"da3/ITEM17.NFS",1024*1024);
         require(data.size()==42798 && !std::memcmp(data.data(),"Frames of Sprite V1.2 ",22)
                 && dword(data,22)==1566 && dword(data,26)==5823,formatError);
-        north=!regular(src.root,src.paths.raw()+"da3/DIODX.MFM").empty();
+        north=src.has(src.paths.raw()+"da3/DIODX.MFM");
         if(north) {
             for(int base:{0,60,120,180}) {
                 cast[5].add(base,base+5);cast[5].add(base+7,base+28);
@@ -385,9 +396,9 @@ struct Pack {
     bool north=false;
     Motion moves[2];
     void load(Source src,Floor &floor) {
-        auto mapData=readFile(src.path(src.paths.raw()+"da5/MAP000.DAT"),1024*1024);
+        auto mapData=src.read(src.paths.raw()+"da5/MAP000.DAT",1024*1024);
         require(word(mapData,0)==200 && word(mapData,2)==75 && mapData.size()==30004,formatError);
-        floor.load(readFile(src.path(src.paths.raw()+"da5/FLOOR0.DAT"),1024*1024));
+        floor.load(src.read(src.paths.raw()+"da5/FLOOR0.DAT",1024*1024));
         require(floor.cols==400 && floor.rows==150 && floor.base==300,formatError);
         map=src.image("stage-maps/MAP000",6400,2400);
         sky=src.image("backdrops/masters/ST1BACKA",1312,870);
@@ -399,8 +410,8 @@ struct Pack {
                 stairs[i]=src.image("objects/BACKST1/00"+std::to_string(39+i));
         }
         cast[2].add(0,extended()?63:37);cast[2].add(250,291);cast[2].add(504,518);cast[2].add(550,580);
-        stageEnemies=extended() && (!regular(src.root,src.paths.raw()+"da3/BTRANSX.MFM").empty() ||
-                                    !regular(src.root,src.paths.raw()+"da3/REGISTX.MFM").empty());
+        stageEnemies=extended() && (src.has(src.paths.raw()+"da3/BTRANSX.MFM") ||
+                                    src.has(src.paths.raw()+"da3/REGISTX.MFM"));
         if(stageEnemies) {
             cast[3].add(0,89);cast[3].add(112,123);cast[3].add(539,601);
             cast[4].add(0,53);cast[4].add(75,88);cast[4].add(314,339);

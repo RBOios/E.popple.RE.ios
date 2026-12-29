@@ -1,6 +1,16 @@
-# Electronic Popple · iOS 0.7.3
+# Electronic Popple · iOS 0.7.4
 
-**MAP000부터 MAP002 첫 발판까지 1인 플레이를 지원합니다.** 원본에서 읽은 시작 위치와 오브젝트 배치에 iOS용 전투, 카메라, 화면 표시를 연결했습니다. 별도 HD 폴더를 연결하면 첫 맵에서 PC판 이미지와 동작 데이터를 읽습니다. iOS 16 이상 iPhone·iPad arm64용 IPA는 직접 서명해서 설치하세요. 게임 파일은 저장소나 IPA에 포함하지 않습니다.
+**MAP000부터 MAP002 첫 발판까지 1인 플레이를 지원합니다.** 원본에서 읽은 시작 위치와 오브젝트 배치에 iOS용 전투, 카메라, 화면 표시를 연결했습니다. HD PAK 또는 폴더를 연결하면 첫 맵에서 PC판 이미지와 동작 데이터를 읽습니다. iOS 16 이상 iPhone·iPad arm64용 IPA는 직접 서명해서 설치하세요. 게임 파일은 저장소나 IPA에 포함하지 않습니다.
+
+## 0.7.4 HD PAK 한 파일로 연결하기
+
+1. 기존 PC 게임 폴더를 유지하고 앱을 업데이트하세요.
+2. **스테이지 HD 그래픽 → HD PAK 선택**에서 `EP-MAP000-002-HD-0.7.3.pak` 파일을 선택하세요. 앱이 파일을 직접 읽으므로 연결한 파일을 원래 위치에 두세요.
+3. 타이틀에서 **열쇠 획득 후 시작**을 선택하면 두 번째 리프트와 MAP002 입구를 확인할 수 있습니다.
+
+앱 버전은 0.7.4이고 그래픽과 플레이 범위는 0.7.3과 같습니다. 이전 HD 폴더도 계속 사용할 수 있습니다. 별도 선택한 그래픽이 PC 폴더의 내장 자료보다 우선합니다. HD 연결 해제를 누르면 내장 자료가 있을 때 다시 사용합니다. 원본 PC 게임 파일은 PAK에 포함되지 않습니다.
+
+개발용 변환 도구는 `python3 Tools/pack-hd.py HD폴더 새파일.pak`으로 실행합니다. assets와 images가 들어 있는 폴더를 사용합니다.
 
 ## 0.7.3 두 번째 리프트와 MAP002 입구
 
@@ -162,7 +172,7 @@ python3 Tests/test_core.py
 python3 Tests/test_media.py
 c++ -std=c++17 -O2 Core/EPPractice.cpp Tests/practice.cpp -o /tmp/ep-practice
 (cd /tmp && ./ep-practice)
-c++ -std=c++17 -O2 Tests/stage.cpp Core/EPFilm.cpp -o /tmp/ep-stage
+c++ -std=c++17 -O2 Tests/stage.cpp Core/EPFilm.cpp -lz -o /tmp/ep-stage
 /tmp/ep-stage
 bash Tools/build-ipa.sh
 ```

@@ -262,19 +262,36 @@ private final class FolderLink {
 
 final class Installation: ObservableObject {
     @Published private(set) var graphics = GraphicsFolder.restore()
-    func connectGraphics(_ url: URL) {
-        do {
-            graphics = try GraphicsFolder.connect(url)
-            failed = false
-            message = "HD 폴더를 연결했습니다. 타이틀 화면에서 첫 맵을 불러옵니다."
-        } catch { showError(error, operation: "HD 폴더 연결") }
+    @Published private(set) var checkingGraphics = false
+    func connectGraphics(_ url: URL, pak: Bool) {
+        guard !busy else { return }
+        busy = true
+        checkingGraphics = true
+        message = ""
+        // Verify the new selection away from the UI. The old bookmark and
+        // live access grant remain in place until the new one succeeds.
+        queue.async {
+            let result = Result { try GraphicsFolder.connect(url, pak: pak) }
+            DispatchQueue.main.async {
+                self.busy = false
+                self.checkingGraphics = false
+                switch result {
+                case .success(let link):
+                    self.graphics = link
+                    self.failed = false
+                    self.message = pak ? "HD PAK를 연결했습니다. 파일을 옮기거나 삭제하지 마세요." : "HD 폴더를 연결했습니다."
+                case .failure(let error):
+                    self.showError(error, operation: "HD 자료 연결")
+                }
+            }
+        }
     }
     func unlinkGraphics() {
         GraphicsFolder.forget()
         graphics = nil
         failed = false
-        message = "HD 폴더 연결을 해제했습니다. 파일은 그대로 남아 있습니다."
-        SessionLog.record("MAP000 HD 폴더 연결 해제")
+        message = "HD 연결을 해제했습니다. 파일은 그대로 남아 있습니다."
+        SessionLog.record("HD 연결 해제")
     }
     @Published private var link: FolderLink?
     @Published private(set) var hasCopy = FileManager.default.fileExists(atPath: DataStore.installed.path)
@@ -388,7 +405,7 @@ final class Installation: ObservableObject {
                     } else {
                         self.message = "\(target.count)개 파일의 크기와 SHA-256이 모두 일치합니다."
                     }
-                    if folder?.sourceGraphics != nil {
+                    if folder?.sourceGraphics != nil && self.graphics == nil {
                         self.message += "\n소스 폴더의 MAP000 HD 그래픽을 사용합니다."
                         SessionLog.record("\(operation) 성공 · PC 소스 폴더 · 기본 데이터 및 소리 142개")
                     } else {

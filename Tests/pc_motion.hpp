@@ -233,7 +233,9 @@ static void checkControl() {
     std::puts("PC walking, run taps, hold-to-run, release, slide-to-jump, 17-tick threshold, hops, air strikes, hit-confirm, support and belts OK");
 }
 
-static int inspectPNG(const char *,int,int,int,int,int,int,uint8_t *) { return 1; }
+static int inspectPNG(const uint8_t *png,int length,int,int,int,int,int,int,uint8_t *) {
+    return length>=24 && png && png[0]==137 && png[1]=='P';
+}
 
 static void checkRoute(Game &game,const char *root) {
     char error[512]={};

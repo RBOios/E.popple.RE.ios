@@ -622,14 +622,14 @@ struct PracticeView: View {
         }
     }
     private var graphicsHint: String {
-        if graphics == nil { return "기본 화면입니다. 홈에서 HD 폴더를 연결할 수 있습니다." }
+        if graphics == nil { return "기본 화면입니다. 홈에서 HD 자료를 연결할 수 있습니다." }
         if !session.ready { return "MAP000 HD 그래픽을 준비하고 있습니다." }
-        if session.stage == nil { return "홈에서 HD 폴더를 확인하세요." }
+        if session.stage == nil { return "홈에서 HD 자료를 확인하세요." }
         if session.state.hasThird == 1 { return "HD 0.7.3 연결됨  ·  MAP002 첫 발판까지 진행할 수 있어요." }
         if session.state.hasNorth == 1 { return "HD 0.7.2 연결됨  ·  MAP002에 진입하려면 HD 0.7.3을 선택하세요." }
-        if session.state.hasNext == 1 { return "HD 0.7.0 연결됨  ·  북쪽 전투는 홈에서 HD 0.7.3 폴더를 선택하세요." }
-        if session.state.stageEnemies != 0 { return "첫 맵 HD 적용 중 · 다음 맵은 홈에서 0.7.3 HD 폴더를 선택하세요." }
-        return "MAP000 HD · 첫 맵 적 3종을 적용하려면 홈에서 0.7.3 HD 폴더를 선택하세요."
+        if session.state.hasNext == 1 { return "HD 0.7.0 연결됨  ·  북쪽 전투는 홈에서 HD 0.7.3 PAK 또는 폴더를 선택하세요." }
+        if session.state.stageEnemies != 0 { return "첫 맵 HD 적용 중 · 다음 맵은 홈에서 0.7.3 HD 자료를 선택하세요." }
+        return "MAP000 HD · 첫 맵 적 3종을 적용하려면 홈에서 0.7.3 HD 자료를 선택하세요."
     }
     private var jumpReady: Bool { session.supportsRun && session.state.longJumpReady != 0 }
     private var upperHint: String {

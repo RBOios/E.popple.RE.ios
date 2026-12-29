@@ -120,6 +120,9 @@ static void checkHD() {
 #include "disc.hpp"
 #include "guards.hpp"
 int main(int argc,char **argv) {
+    if(argc==4 && std::string(argv[1])=="--check-pak") {
+        return ep_stage_check_pak(argv[2])==std::atoi(argv[3])?0:1;
+    }
     checkHD();
     checkControl();
     checkDiscs();

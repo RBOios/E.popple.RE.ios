@@ -1252,9 +1252,18 @@ void *ep_stage_open(const char *play,char *error,int capacity) {
     catch(...) {fail("첫 맵을 읽을 수 없습니다. 데이터 폴더를 확인하세요.");}
     return nullptr;
 }
+int ep_stage_check_pak(const char *path) {
+    if(!path || !*path)return 0;
+    try {
+        ep::hd::Source src(path,nullptr);
+        if(!src.pak)return 0;
+        src.pak->verify();
+        return 1;
+    } catch(...) {return 0;}
+}
 int ep_stage_has_hd(const char *root) {
     if(!root || !*root)return 0;
-    try { ep::hd::identify(root); return 1; }
+    try { ep::hd::Source probe(root,nullptr); return 1; }
     catch(...) { return 0; }
 }
 int ep_stage_attach_hd(void *handle,const char *root,EPStagePNG decode,char *error,int capacity) {

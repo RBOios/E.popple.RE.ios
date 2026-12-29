@@ -14,13 +14,17 @@ final class GraphicsFolder {
     }
     deinit { if scoped { url.stopAccessingSecurityScopedResource() } }
 
-    static func connect(_ url: URL) throws -> GraphicsFolder {
+    static func connect(_ url: URL, pak: Bool) throws -> GraphicsFolder {
         let link = GraphicsFolder(url)
-        guard link.hasFiles() else {
-            throw Stage.Failure(message: "압축을 푼 뒤 HD 팩 폴더 또는 Popple-iOS-Port를 선택하세요.")
+        if pak {
+            guard ep_stage_check_pak(url.path) == 1 else {
+                throw Stage.Failure(message: "EP Port용 HD PAK 파일을 선택하세요. 다운로드가 끝났는지 확인해 주세요.")
+            }
+        } else if !link.hasFiles() {
+            throw Stage.Failure(message: "압축을 푼 HD 폴더 또는 Popple-iOS-Port 폴더를 선택하세요.")
         }
         try link.save()
-        SessionLog.record("MAP000 HD 폴더 연결")
+        SessionLog.record(pak ? "HD PAK 연결" : "HD 폴더 연결")
         return link
     }
     private func hasFiles() -> Bool {
@@ -39,10 +43,10 @@ final class GraphicsFolder {
             let link = GraphicsFolder(url)
             guard link.hasFiles() else { throw CocoaError(.fileReadNoSuchFile) }
             if stale { try link.save() }
-            SessionLog.record("MAP000 HD 폴더 복원")
+            SessionLog.record("HD 자료 복원")
             return link
         } catch {
-            SessionLog.record("HD 폴더 복원 실패", error: error)
+            SessionLog.record("HD 자료 복원 실패", error: error)
             return nil
         }
     }
@@ -51,11 +55,13 @@ final class GraphicsFolder {
 
 // ImageIO downsamples the large board before allocating the destination.
 // Some monster parts occupy just the top-left corner of a padded canvas.
-private let stageDecode: EPStagePNG = { path, sw, sh, cw, ch, w, h, dest in
-    guard let path = path, let dest = dest else { return 0 }
+private let stageDecode: EPStagePNG = { png, length, sw, sh, cw, ch, w, h, dest in
+    guard let png = png, length > 0, let dest = dest else { return 0 }
     return autoreleasepool { () -> Int32 in
-        let url = URL(fileURLWithPath: String(cString: path))
-        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
+        // The engine owns the encoded bytes until this synchronous draw returns.
+        let data = Data(bytesNoCopy: UnsafeMutableRawPointer(mutating: png),
+                        count: Int(length), deallocator: .none)
+        guard let src = CGImageSourceCreateWithData(data as CFData, nil),
               let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
               props[kCGImagePropertyPixelWidth] as? Int == Int(sw),
               props[kCGImagePropertyPixelHeight] as? Int == Int(sh) else { return 0 }
@@ -107,7 +113,7 @@ final class Stage {
             }
             guard ok == 1 else {
                 ep_stage_close(opened)
-                throw Failure(message: String(cString: error) + " 홈에서 HD 폴더를 변경하거나 연결 해제하세요.")
+                throw Failure(message: String(cString: error) + " 홈에서 HD PAK 또는 폴더를 다시 선택하거나 연결 해제하세요.")
             }
         }
         hd = graphics != nil

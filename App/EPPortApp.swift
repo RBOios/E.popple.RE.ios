@@ -31,7 +31,7 @@ struct Dashboard: View {
     @ObservedObject var store: Installation
     @State private var picking = false
     @State private var deleting = false
-    private enum Selection { case dataFolder, splitZIP, zip, graphics }
+    private enum Selection { case dataFolder, splitZIP, zip, graphics, pak }
     @State private var selection: Selection = .dataFolder
     @State private var training = false
     @State private var zipExpanded = false
@@ -54,7 +54,7 @@ struct Dashboard: View {
                     .font(.subheadline.bold()).foregroundStyle(Color.mint)
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Electronic Popple").font(.system(.largeTitle, design: .rounded).bold())
-                        Text("PC 게임을 먼저 연결하고 스테이지 HD 그래픽에서 0.7.3 폴더를 선택하세요. MAP002 첫 발판까지 플레이할 수 있습니다.")
+                        Text("PC 게임을 먼저 연결하고 스테이지 HD 그래픽에서 HD PAK 파일이나 HD 폴더를 선택하세요. MAP002 첫 발판까지 플레이할 수 있습니다.")
                             .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                     if store.present && !store.busy && store.edition != .films {
@@ -104,12 +104,14 @@ struct Dashboard: View {
                                        startPoint: .topLeading, endPoint: .bottomTrailing).ignoresSafeArea())
             .navigationBarTitleDisplayMode(.inline)
             .fullScreenCover(isPresented: $training) {
-                PracticeView(play: store.play, graphics: store.bundledGraphics ?? store.graphics)
+                PracticeView(play: store.play, graphics: store.graphics ?? store.bundledGraphics)
             }
-            .fileImporter(isPresented: $picking, allowedContentTypes: selection == .zip ? [.zip] : [.folder]) { result in
+            .fileImporter(isPresented: $picking, allowedContentTypes: selection == .pak ? [.data] : (selection == .zip ? [.zip] : [.folder])) { result in
                 switch result {
                 case .success(let url):
-                    if selection == .graphics { store.connectGraphics(url) }
+                    if selection == .graphics || selection == .pak {
+                        store.connectGraphics(url, pak: selection == .pak)
+                    }
                     else if selection == .dataFolder { store.connect(url) }
                     else { store.start(url) }
                 case .failure(let error): store.showError(error)
@@ -125,21 +127,24 @@ struct Dashboard: View {
     private var graphicsPanel: some View {
         VStack(alignment: .leading, spacing: 10) {
             Label("스테이지 HD 그래픽", systemImage: "photo.on.rectangle.angled").font(.headline)
-            if let source = store.bundledGraphics {
+            if let selected = store.graphics {
+                Text(selected.url.lastPathComponent).font(.callout.monospaced())
+                    .lineLimit(1).truncationMode(.middle)
+            } else if let source = store.bundledGraphics {
                 Text(source.url.lastPathComponent + " · 내장 HD 자료 사용 중").font(.footnote)
-            } else if let folder = store.graphics {
-                Text(folder.url.lastPathComponent).font(.callout.monospaced()).lineLimit(1)
-                HStack(spacing: 20) {
-                    Button("HD 폴더 변경") { choose(.graphics) }
-                    Button("HD 연결 해제") { store.unlinkGraphics() }
-                }.font(.subheadline.bold()).foregroundStyle(Color.mint)
-            } else {
-                Text("assets와 images가 함께 있는 HD 폴더 또는 압축을 푼 Popple-iOS-Port 폴더를 선택하세요.")
-                    .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                Button { choose(.graphics) } label: {
-                    Label("HD 폴더 선택", systemImage: "folder.fill").font(.subheadline.bold())
-                }.foregroundStyle(Color.mint)
             }
+            Text("EP Port용 .pak 파일 하나를 선택하세요. 압축을 풀 필요가 없습니다. 기존 HD 폴더도 사용할 수 있습니다.")
+                .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Button { choose(.pak) } label: {
+                Label("HD PAK 선택", systemImage: "archivebox.fill")
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 6)
+            }.buttonStyle(.borderedProminent).tint(.mint).foregroundStyle(.black)
+            HStack(spacing: 20) {
+                Button(store.graphics == nil ? "HD 폴더 선택" : "HD 폴더 변경") { choose(.graphics) }
+                if store.graphics != nil {
+                    Button("HD 연결 해제") { store.unlinkGraphics() }
+                }
+            }.font(.subheadline.bold()).foregroundStyle(Color.mint)
         }
         .padding(18).frame(maxWidth: .infinity, alignment: .leading)
         .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 20))
@@ -191,7 +196,9 @@ struct Dashboard: View {
                     Text(store.edition.space)
                 }.font(.subheadline).foregroundStyle(.secondary)
             }
-            if store.busy {
+            if store.checkingGraphics {
+                ProgressView("HD 자료 확인 중…")
+            } else if store.busy {
                 ProgressView(value: store.progress)
                 HStack {
                     Text(store.item).lineLimit(1).truncationMode(.middle)
