@@ -20,18 +20,21 @@ typedef struct {
     int keyPhase; // 0 hidden, 1 revealing, 2 available, 3 held, 4 lift active
     int liftHeight;
     int upper; // 1 lower pair, 2 climb and upper disc, 3 north bridge
-    int hasNorth, north; // 1 fighting, 2 key available, 3 key collected
+    int hasNorth, north; // 1 fighting, 2 key available, 3 returning, 4 second lift, 5 upper exit
+    int hasThird; // HD MAP002 entry available
     int guide; // EP_GUIDE_* for the path above the lift
 } EPStageState;
 enum {
     EP_GUIDE_FIGHT=0, EP_GUIDE_CENTER, EP_GUIDE_CLIMB, EP_GUIDE_CROSS,
     EP_GUIDE_DOWN, EP_GUIDE_UP, EP_GUIDE_STEP, EP_GUIDE_NORTH, EP_GUIDE_EAST,
-    EP_GUIDE_ENTRY, EP_GUIDE_PAD, EP_GUIDE_KEY
+    EP_GUIDE_ENTRY, EP_GUIDE_PAD, EP_GUIDE_KEY,
+    EP_GUIDE_DESCEND, EP_GUIDE_ALIGN, EP_GUIDE_WEST, EP_GUIDE_BOARD,
+    EP_GUIDE_RIDE, EP_GUIDE_EXIT, EP_GUIDE_LANDING
 };
 // Touch flags supplement a horizontal direction. Hardware pads use the
 // original direction edges, independent of the touch gesture recognizer.
 enum { EP_TOUCH_MOVE=128, EP_TOUCH_RUN=256 };
-enum { EP_STAGE_W=320, EP_STAGE_H=200, EP_STAGE_DAMAGE=32, EP_STAGE_BREAK=64, EP_STAGE_RUN=128, EP_STAGE_MEDIUM=256, EP_STAGE_HEAVY=512, EP_STAGE_FINISH=1024, EP_STAGE_STAIRS=2048, EP_STAGE_ARRIVE=4096, EP_STAGE_LIFT=8192, EP_STAGE_UPPER=16384, EP_STAGE_NORTH=32768, EP_STAGE_KEY=65536 };
+enum { EP_STAGE_W=320, EP_STAGE_H=200, EP_STAGE_DAMAGE=32, EP_STAGE_BREAK=64, EP_STAGE_RUN=128, EP_STAGE_MEDIUM=256, EP_STAGE_HEAVY=512, EP_STAGE_FINISH=1024, EP_STAGE_STAIRS=2048, EP_STAGE_ARRIVE=4096, EP_STAGE_LIFT=8192, EP_STAGE_UPPER=16384, EP_STAGE_NORTH=32768, EP_STAGE_KEY=65536, EP_STAGE_RETURN=131072, EP_STAGE_WEST_LIFT=262144, EP_STAGE_THIRD=524288 };
 void *ep_stage_open(const char *play, char *error, int capacity);
 // Decoder is called synchronously while opening the optional folder. It writes
 // top-down premultiplied RGBA, cropping the upper-left source rectangle first.
@@ -43,6 +46,7 @@ int ep_stage_attach_hd(void *handle, const char *root, EPStagePNG decode, char *
 enum { EP_HD_W=640, EP_HD_H=400 };
 void ep_stage_reset(void *handle);
 void ep_stage_start_next(void *handle);
+void ep_stage_start_return(void *handle, int heavy);
 void ep_stage_start_north(void *handle, int heavy);
 void ep_stage_start_upper(void *handle, int heavy);
 void ep_stage_close(void *handle);

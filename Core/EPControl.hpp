@@ -52,13 +52,32 @@ struct Control {
         const int fy=std::clamp(h.y*256+ry+vy,0,(t.map.height-1)*256);
         auto take=[&](int x,int y) {
             int z=t.support(x/256,y/256);
+            if(t.map.third && (y/256<1352 || y/256>=1398 || z<290))return false;
             // The player cannot leave an unfinished encounter on a one-way
             // step. Jump arcs over a step still use their usual recovery.
-            if(t.north && (y/256>755 || x/256<(t.north==1?860:804) || z<570))return false;
+            if(t.north && t.north<3 && (y/256>755 || x/256<(t.north==1?860:804) || z<570))return false;
             if(t.upper && (y/256>=1080 || y/256<656))return false;
             if(t.upper==1 && y/256<992)return false;
             if(t.upper==2 && z>=508)return false;
-            if(t.upper && x/256<696 && y/256<768)return false;
+            if(t.upper && t.north<3 && x/256<696 && y/256<768)return false;
+            if(t.north>=3) {
+                // Keep the return on the cleared bridge. The second lift
+                // opens the upper landing only after the key is used.
+                const int px=x/256,py=y/256;
+                if(py>=800 || z<508 || px<53 || (px<700 && px>246 && py<768))return false;
+                if(px<270 && z>=597 && (t.north==3 || px>195))return false;
+                if(t.north==5 && z<597)return false;
+                if(px<204 && py<728)return false;
+                // On the way back, allow walking off the key pedestal and
+                // the descending bridge steps. Reuse the jump's fall pose.
+                if(t.north==3 && !air && ground-z>6 && ground-z<=75 &&
+                   (px>635 || (px>580 && ground<=528))) {
+                    launch={h.x,h.y};h.x=px;h.y=py;rx=x%256;ry=y%256;
+                    airStrike=-1;active=false;h.z=h.walk=0;
+                    enter(Action::Jump);age=32;
+                    return true;
+                }
+            }
             // This preview still stops at pit edges and retries a missed jump.
             if(air ? z>ground+h.z : std::abs(z-ground)>6)return false;
             h.x=x/256;h.y=y/256;rx=x%256;ry=y%256;
@@ -162,8 +181,8 @@ struct Control {
         bool descending=run?(striking || age>(longHop?21:17)):age>20;
         if(descending && z>=ground+h.z && z>=250 && z<800) {
             land(h,z,run && !striking);
-        } else if(t.upper && !run && !striking && age>=31 && age<41 &&
-                  z>=404 && z<ground && ground-z<=48) {
+        } else if(t.upper && !run && !striking && age>=31 && age<(t.north==3?48:41) &&
+                  z>=404 && z<ground && ground-z<=(t.north==3?75:48)) {
             ++age;
         } else if((!run && age>=(striking && !movingStrike && !h.heavy?33:31)) ||
                   h.z< -64) {
@@ -238,6 +257,7 @@ struct Control {
             if(dx!=h.face) {enter(Action::Idle);h.walk=0;return 0;}
             frame=(h.heavy?120:124)+age%(h.heavy?32:23);
             move(h,t,dx*(h.heavy?640:768),dy*vy/2);
+            if(airborne())return 0;
             if(edge&EP_JUMP) {beginJump(h);return EP_SOUND_JUMP|EP_STAGE_RUN;}
             ++age;return 0;
         }

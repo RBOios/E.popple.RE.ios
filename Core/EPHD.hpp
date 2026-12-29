@@ -125,7 +125,7 @@ struct Source {
         auto p=path(paths.art()+name+".png");
         auto [sw,sh]=dimensions(p);
         if(w) {
-            require(w==6400 ? (sw==12800 && sh==4800) : (sw==3840 && sh==2546),formatError);
+            require(w==1280 ? (sw==2560 && sh==1600) : w==6400 ? (sw==12800 && sh==4800) : (sw==3840 && sh==2546),formatError);
         } else if(crop.x) {
             require(sw==1920 && sh==1080 && crop.x<=sw && crop.y<=sh &&
                     crop.x>0 && crop.y>0 && crop.x%12==0 && crop.y%12==0,formatError);
@@ -314,7 +314,25 @@ struct Pack {
     Layout otherLayout;
     Bank items;
     std::array<Image,11> gate;
-    Image lift,panel;
+    Image lift,panel,westPanel,entry,entrySky;
+    std::array<Image,11> entryGate;
+    Layout entryLayout;
+    Floor entryFloor;
+    void loadThird(Source &src) {
+        // The HD pack includes the first 640 x 400 world pixels only,
+        // starting at Y=1024. Never decode a third full-size board.
+        if(regular(src.root,src.paths.art()+"stage-maps/MAP002-entry.png").empty())return;
+        auto raw=src.paths.raw()+"da5/";
+        auto mapData=readFile(src.path(raw+"MAP002.DAT"),26526);
+        require(mapData.size()==26526 && word(mapData,0)==149 && word(mapData,2)==89,formatError);
+        entryFloor.load(readFile(src.path(raw+"FLOOR2.DAT"),371320));
+        require(entryFloor.cols==298 && entryFloor.rows==178 && entryFloor.base==300,formatError);
+        src.remaining+=1280*800*4+1312*870*4;
+        entry=src.image("stage-maps/MAP002-entry",1280,800);
+        entrySky=src.image("backdrops/masters/ST2BACKA",1312,870);
+        westPanel=src.image("objects/BACKST1/0031");
+        for(int i=0;i<11;++i)entryGate[i]=src.image("objects/BACKST2/00"+std::to_string(46+i));
+    }
     bool linked() const {return otherMap.w!=0;}
     void loadEntrance(Source &src) {
         // Optional expansion. Decode while the security-scoped grant is live.
@@ -341,6 +359,7 @@ struct Pack {
                 cast[5].add(base+30,base+40);cast[5].add(base+42,base+58);
             }
             cast[5].load(src,"DIODX");
+            loadThird(src);
         }
         for(int k=473;k<=(north?589:576);k++) {
             if(k==577)continue;

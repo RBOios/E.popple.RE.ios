@@ -80,6 +80,34 @@ static void checkControl() {
         assert(!Game::northEntry({750,279,0,0}) && Game::northEntry({751,279,0,0}));
         assert(!Game::northEntry({920,279,0,0}) && !Game::northEntry({919,280,0,0}));
         assert(Game::northEntry({919,279,0,0}));
+        pack.north=true;pack.entry.w=1280;
+        pack.entryFloor=f;
+        auto &entry=pack.entryLayout;
+        entry.second=entry.third=true;entry.gate={102,1344};
+        entry.min={122,1339};entry.max={130,1339};entry.view={0,1224};
+        entry.height=1424;entry.width=640;
+        pack.entryFloor.rows=178;
+        pack.entryFloor.data.resize(12+7*400*178);
+        trial.startReturn(true);
+        trial.view.hero={172,744,0,-1,1,0,0,5,0};
+        assert(!trial.returnTick() && trial.view.north==3);
+        trial.floor.data[18+7*(93*400+21)]=12;
+        assert(trial.returnTick()==EP_STAGE_WEST_LIFT);
+        for(int i=0;i<78;i++) {
+            assert(!trial.returnTick());
+            assert(trial.control.ground==trial.view.liftHeight);
+        }
+        assert(trial.view.liftHeight==534);
+        trial.control.ground=597;trial.view.hero.x=88;trial.view.hero.y=729;
+        assert(trial.returnTick()==EP_STAGE_UPPER);
+        trial.returnTick();
+        assert(trial.view.passage==3);
+        int third=0;
+        for(int i=0;i<204;++i)third+=!!(trial.tick(EP_SWAP|EP_HIT)&EP_STAGE_THIRD);
+        assert(third==1 && trial.view.mapIndex==2 && trial.view.hero.heavy);
+        assert(trial.view.hero.hp==5 && trial.view.hero.x==138 && !trial.view.passage);
+        assert(!trial.view.north && !trial.view.remaining && !trial.view.keyPhase);
+        std::puts("Second lift, MAP002 transfer and character retention OK");
         trial.reset();
         assert(!trial.view.upper);
         assert(!trial.view.mapIndex && trial.floor.data==f.data && trial.view.hero.x==1180);
@@ -315,8 +343,47 @@ static void checkRoute(Game &game,const char *root) {
                 step(1,upJump);step(50,EP_UP);
                 assert(!game.view.complete && game.control.ground==619);
                 step(1,left|EP_JUMP);step(48,left);step(35,EP_UP);
-                assert(game.view.complete==1 && game.view.north==3 && game.control.ground==644);
-                assert(!game.tick(EP_SWAP));
+                assert(!game.view.complete && game.view.north==3 && game.control.ground==644);
+                auto west=[&]() {
+                    int hp=game.view.hero.hp;
+                    auto &h=game.view.hero;
+                    auto until=[&](unsigned keys,auto done) {
+                        for(int i=0;i<950 && !done();++i)step(1,keys);
+                        assert(done());
+                    };
+                    until(EP_DOWN,[&]{return h.y>=722;});
+                    until(left,[&]{return h.x<=750;});
+                    until(EP_DOWN,[&]{return h.y>=790;});
+                    until(left,[&]{return h.x<=172;});
+                    assert(game.control.ground==508 && game.view.guide==EP_GUIDE_BOARD);
+                    step(88,EP_UP);step(1,upJump);step(65,EP_UP);
+                    assert(game.view.north==4 && game.view.guide==EP_GUIDE_RIDE);
+                    // Ride two entire cycles before jumping. No drift or loss of support.
+                    for(int i=0;i<156;i++) {
+                        step(1,EP_UP);
+                        assert(game.control.ground==game.view.liftHeight);
+                        assert(game.control.ground>=533 && game.control.ground<=572);
+                    }
+                    step(1,upJump);step(60,EP_UP);
+                    assert(game.view.north==5 && game.control.ground==597);
+                    step(95,left);
+                    if(game.view.hasThird) {
+                        assert(game.view.passage==3 && !game.view.complete);
+                        step(220,0);
+                        assert(game.view.mapIndex==2 && !game.view.passage && game.units.empty());
+                        assert(game.view.hero.hp==hp && game.view.hero.heavy==swap);
+                        assert(game.view.gateX==102 && game.view.mapHeight==1424);
+                        step(180,right);step(1,right|EP_JUMP);step(160,right);
+                        assert(game.control.ground==343 && h.x>=334);
+                    } else assert(game.view.mapIndex==1 && game.view.north==5);
+                    assert(game.view.complete==1 && !game.tick(EP_SWAP));
+                };
+                west();
+                ep_stage_start_return(&game,swap);
+                assert(game.view.north==3 && game.view.hero.hp==8 && game.view.gateX==30);
+                assert(game.floor.heightAt(172,744,game.layout)==533);
+                west();
+                std::cout<<"Second lift, exit, checkpoint and "<<(game.view.hasThird?"MAP002 entry":"legacy pack")<<" OK"<<std::endl;
                 ep_stage_start_north(&game,swap);
                 assert(game.view.north==1 && game.view.remaining==16 && !game.battle.spawned);
                 step(1800,0);

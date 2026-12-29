@@ -69,7 +69,7 @@ struct GroundPatterns {
 };
 struct Layout {
     Point min, max, view, back, gate;
-    bool second=false;
+    bool second=false,third=false;
     std::vector<Placement> placed;
     std::array<uint8_t,128> slopes{};
     int width=3200, height=1200; // Fallback bounds for the playable corridor.

@@ -73,6 +73,10 @@ struct Game {
     NorthBattle battle;
     int door=0,passAge=0,keyAge=0,liftDir=1,spawnDelay=0;
     Point walkFrom{};
+    void swapEntry() {
+        std::swap(layout,pack->entryLayout);
+        std::swap(floor,pack->entryFloor);
+    }
     void swapMap() {
         std::swap(layout,pack->otherLayout);
         std::swap(floor,pack->otherFloor);
@@ -187,6 +191,7 @@ struct Game {
         reset();
     }
     void reset() {
+        if(layout.third)swapEntry();
         if(layout.second)swapMap();
         door=passAge=keyAge=spawnDelay=0;
         liftDir=1;
@@ -215,8 +220,26 @@ struct Game {
     Guide upperGuide() const {
         const auto &h=view.hero;
         const int z=control.ground;
+        if(layout.third) {
+            if(h.y<1370 && z<343)return {EP_GUIDE_DESCEND,{h.x,1376}};
+            return {EP_GUIDE_LANDING,{334,h.y}};
+        }
         if(view.north==1)return {EP_GUIDE_FIGHT,{}};
-        if(view.north>=2) {
+        if(view.north==5)return {EP_GUIDE_EXIT,{88,729}};
+        if(view.north==4 && (control.airborne() || z==view.liftHeight) && h.x>=144 && h.x<200 && h.y<760)
+            return {EP_GUIDE_RIDE,{172,725}};
+        if(view.north>=3) {
+            if(h.x>780 || (z>=580 && h.x>760)) {
+                if(h.y<713)return {EP_GUIDE_DESCEND,{h.x,721}};
+                if(h.y>737)return {EP_GUIDE_UP,{h.x,721}};
+                return {EP_GUIDE_ALIGN,{750,h.y}};
+            }
+            if(h.x<730 && h.y<767 && z>=580)return {EP_GUIDE_ALIGN,{750,h.y}};
+            if(h.x>230 && h.y<784)return {EP_GUIDE_DESCEND,{h.x,790}};
+            if(h.x>180 || h.x<164)return {EP_GUIDE_WEST,{172,h.y}};
+            return {EP_GUIDE_BOARD,{172,744}};
+        }
+        if(view.north==2) {
             if(z<610)return {EP_GUIDE_PAD,{895,678}};
             return {EP_GUIDE_KEY,{836,662}};
         }
@@ -246,7 +269,8 @@ struct Game {
         view.pcMotion=detailed();
         view.hasNext=pack && pack->linked();
         view.hasNorth=pack && pack->north;
-        view.mapIndex=layout.second;
+        view.hasThird=pack && pack->entry.w!=0;
+        view.mapIndex=layout.third?2:int(layout.second);
         view.guide=upperGuide().hint;
         view.stageEnemies=pack && pack->stageEnemies;
         view.running=control.running();
@@ -317,15 +341,29 @@ struct Game {
         units.clear();
         spawnDelay=27; // DiscSpawn age 14975 through 15001 after arrival
     }
+    void arriveThird() {
+        swapEntry();
+        auto &h=view.hero;
+        auto p=h.heavy?layout.max:layout.min;
+        h={p.x,p.y,0,1,h.heavy,0,0,h.hp,0};
+        view.passage=4;view.upper=view.north=view.keyPhase=view.liftHeight=0;
+        view.gateX=layout.gate.x;view.gateY=layout.gate.y;
+        view.mapWidth=layout.width;view.mapHeight=layout.height;
+        view.defeated=view.enemies=view.phase=0;
+        control=Control{};motion=MotionState{};
+        walkFrom=p;units.clear();
+        passAge=damageTimer=swing=door=0;
+        camera={layout.view.x,layout.view.y,16,18};
+    }
     unsigned passageTick() {
         auto &h=view.hero;
-        const bool arriving=layout.second;
+        const bool arriving=view.passage==2 || view.passage==4;
         ++passAge;
         door=std::clamp(passAge/2,0,24);
         if(passAge>48) {
             int step=std::min(30,passAge-48);
-            Point to=arriving?(h.heavy?Point{48,1129}:Point{73,1122}):
-                Point{layout.gate.x+(h.heavy?28:20),layout.gate.y-5};
+            Point to=layout.third?(h.heavy?Point{138,1376}:Point{128,1376}):arriving?(h.heavy?Point{48,1129}:Point{73,1122}):
+                Point{view.gateX+(h.heavy?28:20),view.gateY-5};
             h.x=walkFrom.x+(to.x-walkFrom.x)*step/30;
             h.y=walkFrom.y+(to.y-walkFrom.y)*step/30;
             h.face=to.x<walkFrom.x?-1:1;
@@ -336,8 +374,14 @@ struct Game {
             }
         }
         if(passAge<102)return 0;
+        if(view.passage==3) {arriveThird();return EP_STAGE_THIRD;}
         if(!arriving) {arrive();return EP_STAGE_ARRIVE;}
         view.passage=0;
+        if(layout.third) {
+            h.face=1;
+            control.ground=motion.ground=terrain(layout.width).support(h.x,h.y);
+            return 0;
+        }
         // Close both rows of the entrance behind the player (ground + 84).
         for(int row:{137,138})for(int col=4;col<10;++col)writeHeight(col,row,0x8000+384);
         h.face=1;
@@ -349,14 +393,17 @@ struct Game {
         floor.data[i]=uint8_t(value);
         floor.data[i+1]=uint8_t(value>>8);
     }
-    void moveLift() {
+    void moveLift(bool west=false) {
         auto &h=view.hero;
+        // createObjects1 installs identical 7 by 3 platforms at (448,1080)
+        // and (144,736). Each replaces only the two halves it actually covers.
+        int left=west?144:448,top=west?736:1080;
         bool riding=!control.airborne() && control.ground==view.liftHeight &&
-                    h.x>=440 && h.x<512 && h.y>=1080 && h.y<1104;
+                    h.x>=left-8 && h.x<left+64 && h.y>=top && h.y<top+24;
         int z=view.liftHeight+=liftDir;
-        if(z==342 || z==382)liftDir=-liftDir;
+        if(z==(west?533:342) || z==(west?572:382))liftDir=-liftDir;
         for(int y=0;y<3;++y)for(int x=0;x<7;++x) {
-            int col=56+x,row=135+y;
+            int col=left/8+x,row=top/8+y;
             if(y==2 && (x==0 || x==6)) {
                 int a=word(floor.data,12+7*(row*floor.cols+col))&0x3fff;
                 writeHeight(col,row,a+(x==6?0x4000:0));
@@ -417,6 +464,37 @@ struct Game {
         beginNorth();
         sync();
     }
+    void startReturn(bool heavy) {
+        startNorth(heavy);
+        view.hero={836,670,0,-1,int(heavy),0,0,8,0};
+        control.ground=motion.ground=644;
+        view.north=3;view.defeated=16;
+        camera={676,198,185,82};
+        sync();
+    }
+    unsigned returnTick() {
+        auto &h=view.hero;
+        if(view.north==4)moveLift(true);
+        if(control.airborne() || !h.hp || h.z)return 0;
+        if(view.north==3 && (floor.data[18+7*(h.y/8*floor.cols+h.x/8)]>>2)==3) {
+            view.north=4;view.liftHeight=533;liftDir=1;
+            moveLift(true);
+            control.ground=motion.ground=terrain(layout.width).support(h.x,h.y);
+            return EP_STAGE_WEST_LIFT;
+        }
+        if(view.north==4 && control.ground>=597 && h.x<196 && h.y<760) {
+            view.north=5;
+            return EP_STAGE_UPPER;
+        }
+        if(view.north==5 && h.x>64 && h.x<112 && h.y<736) {
+            if(view.hasThird) {
+                view.gateX=62;view.gateY=720;
+                beginPassage();
+                view.passage=3;
+            } else view.complete=1;
+        }
+        return 0;
+    }
     void spawnNorth() {
         battle.step([&](int i,NorthBattle::Slot s) {
             int hp=s.color==0?3:2;
@@ -462,7 +540,11 @@ struct Game {
             return ev;
         }
         if(view.north==1)spawnNorth();
-        if(layout.second && !view.north)ev|=entranceTick();
+        if(view.north>=3) {
+            ev|=returnTick();
+            if(view.complete || view.passage) {sync();return ev;}
+        }
+        if(layout.second && !layout.third && !view.north)ev|=entranceTick();
         auto &h=view.hero;
         if(h.hurt) --h.hurt;
         if(damageTimer) --damageTimer;
@@ -507,7 +589,7 @@ struct Game {
             }
         }
         // Keep the closest unengaged group in view until its encounter ends.
-        int limit=view.north?1190:layout.second?(view.upper==3?1060:550):layout.width-20;
+        int limit=layout.third?390:view.north?1190:layout.second?(view.upper==3?1060:550):layout.width-20;
         for(size_t i=0;i<units.size();++i) {
             const auto &e=units[i];
             if(!foe(e.type) || !e.hp || e.diod.fall)continue;
@@ -543,6 +625,8 @@ struct Game {
             if(layout.second && view.keyPhase==4 && !control.airborne() &&
                h.y>=1080 && h.y<1104 && h.x>=448 && h.x<504)
                 control.ground=terrain(limit).support(h.x,h.y);
+            if(view.north==4 && !control.airborne() && h.y>=736 && h.y<760 &&
+               h.x>=136 && h.x<208)control.ground=terrain(limit).support(h.x,h.y);
             if(openEast())ev|=EP_STAGE_STAIRS;
             motion.ground=control.ground;
             motion.air=control.airborne()?control.age:-1;
@@ -699,6 +783,12 @@ struct Game {
             camera.y+=std::clamp(target-camera.y,-4,4);
             if(layout.second)camera.backY=std::max(18,98-camera.y/12);
         }
+        if(layout.third) {
+            camera.y=std::clamp(camera.y,1024,1224);
+            if(h.hp && !control.airborne() && control.ground>=343 && h.x>=334) {
+                view.complete=1;ev|=EP_SOUND_PICK;
+            }
+        }
         if(view.upper==3 && !view.north && h.hp && !control.airborne() &&
            control.ground>=580 && northEntry(camera)) {
             if(view.hasNorth) {beginNorth();ev|=EP_STAGE_NORTH;}
@@ -710,7 +800,7 @@ struct Game {
         }
         if(view.north==2 && h.hp && !control.airborne() && control.ground>=640 &&
            std::abs(h.x-836)<=18 && std::abs(h.y-662)<=16) {
-            view.north=3;view.complete=1;ev|=EP_SOUND_PICK;
+            view.north=3;ev|=EP_SOUND_PICK|EP_STAGE_RETURN;
         }
         sync();
         return ev;
@@ -760,9 +850,11 @@ struct HDView:PixelCanvas {
         }
     }
     void drawGate() {
-        const int x=2*(g.layout.gate.x-cx),y=2*((g.layout.second?1038:692)-cy);
+        bool west=g.view.north>=3 && !g.layout.third;
+        const int x=2*((west?62:g.layout.gate.x)-cx);
+        const int y=2*((west?357:g.layout.third?1284:g.layout.second?1038:692)-cy);
         if(x>W+60 || x< -180 || y>H+48 || y< -160)return;
-        const auto &part=pack.gate;
+        const auto &part=g.layout.third?pack.entryGate:pack.gate;
         int blink=t%160<12?t%160/2:0;
         if(blink>3)blink=6-blink;
         if(!g.layout.second && g.view.remaining)blink=2;
@@ -786,7 +878,11 @@ struct HDView:PixelCanvas {
         }
         if(g.keyAge<83)item(473+std::max(0,g.keyAge-1),1166);
         if(g.view.keyPhase==2)item(565+(g.keyAge==83?t/4%12:0),1160);
-        if(g.view.keyPhase==4) {
+        if(g.view.north>=4) {
+            if(pack.westPanel.w)blit(pack.westPanel,2*(158-cx),2*(470-cy));
+            const int z=g.view.liftHeight;
+            blit(pack.lift,2*(144-cx),2*(1038-z-cy),false,false,0,2*(573-z));
+        } else if(g.view.keyPhase==4) {
             int height=g.view.liftHeight;
             blit(pack.panel,2*(462-cx),2*(1000-cy));
             blit(pack.lift,2*(448-cx),2*(1383-height-cy),false,false,0,2*(383-height));
@@ -794,11 +890,12 @@ struct HDView:PixelCanvas {
     }
     void draw() {
         std::memset(pixels,255,W*H*4);
-        blit(pack.sky,-2*g.camera.backX,-2*g.camera.backY);
-        blit(pack.map,-2*cx,-2*cy);
-        bool cover=g.view.passage && g.view.hero.y<g.layout.gate.y;
+        blit(g.layout.third?pack.entrySky:pack.sky,-2*g.camera.backX,-2*g.camera.backY);
+        if(g.layout.third)blit(pack.entry,-2*cx,2*(1024-cy));
+        else blit(pack.map,-2*cx,-2*cy);
+        bool cover=g.view.passage && g.view.hero.y<g.view.gateY;
         if(pack.linked() && !cover)drawGate();
-        if(g.layout.second)entrance();
+        if(g.layout.second && !g.layout.third)entrance();
         if(pack.extended() && g.view.eastOpen) {
             const Point stairs[]={{2767,1049},{2768,1077},{2788,1048},{2788,1077},{2809,1048},{2809,1077}};
             for(int i:{0,2,4,1,3,5})
@@ -864,7 +961,7 @@ struct HDView:PixelCanvas {
         }
         if(g.view.passage) {
             if(cover)drawGate();
-            int fade=g.layout.second?std::max(0,14-g.passAge):std::max(0,g.passAge-88);
+            int fade=(g.view.passage==2 || g.view.passage==4)?std::max(0,14-g.passAge):std::max(0,g.passAge-88);
             if(fade)for(int i=0;i<W*H*4;i+=4)
                 for(int k=0;k<3;k++)pixels[i+k]=uint8_t(pixels[i+k]*(14-fade)/14);
             return;
@@ -1172,6 +1269,19 @@ int ep_stage_attach_hd(void *handle,const char *root,EPStagePNG decode,char *err
         require(floor.heightAt(g.layout.min.x,g.layout.min.y,g.layout)==300,hd::formatError);
         if(pack->linked()) {
             // initViewPlayerStage1, createObjects1 and the first delayed Disc1.
+            if(pack->entry.w) {
+                // initViewPlayerStage2 and createObjects2. Limit the camera
+                // to the portion of MAP002 provided in this edition.
+                auto &map=pack->entryLayout;
+                map.second=map.third=true;
+                map.slopes=g.layout.slopes;
+                map.min={122,1339};map.max={130,1339};
+                map.view={0,1224};map.gate={102,1344};
+                map.width=640;map.height=1424;
+                auto &f=pack->entryFloor;
+                require(f.heightAt(122,1339,map)==300 && f.heightAt(334,1376,map)==343,
+                        hd::formatError);
+            }
             auto &next=pack->otherLayout;
             next.second=true;
             next.slopes=g.layout.slopes;
@@ -1185,6 +1295,7 @@ int ep_stage_attach_hd(void *handle,const char *root,EPStagePNG decode,char *err
             require(f.heightAt(475,1064,next)==404 && f.heightAt(315,1006,next)==404 &&
                     f.heightAt(238,995,next)==404 && f.heightAt(375,843,next)==465,hd::formatError);
         }
+        if(g.layout.third)g.swapEntry();
         if(g.layout.second)g.swapMap();
         g.floor=std::move(floor);
         g.pack=std::move(pack);
@@ -1203,6 +1314,11 @@ void ep_stage_start_next(void *handle) {
     g.reset();
     g.arrive();
     g.sync();
+}
+void ep_stage_start_return(void *handle,int heavy) {
+    if(!handle)return;
+    auto &g=*static_cast<ep::Game*>(handle);
+    if(g.view.hasNorth)g.startReturn(heavy!=0);
 }
 void ep_stage_start_north(void *handle,int heavy) {
     if(!handle)return;
