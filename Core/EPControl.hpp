@@ -29,6 +29,7 @@ struct Control {
         const Layout &map;
         int limit;
         bool eastOpen=false;
+        int upper=0;
         int height(int x,int y) const {
             if(map.second)return floor.heightAt(x,y,map);
             // MAP000 ControlEvent1 closes the approach at row 136. Its
@@ -51,6 +52,12 @@ struct Control {
         const int fy=std::clamp(h.y*256+ry+vy,0,(t.map.height-1)*256);
         auto take=[&](int x,int y) {
             int z=t.support(x/256,y/256);
+            // The player cannot leave an unfinished encounter on a one-way
+            // step. Jump arcs over a step still use their usual recovery.
+            if(t.upper && (y/256>=1080 || y/256<656))return false;
+            if(t.upper==1 && y/256<992)return false;
+            if(t.upper==2 && z>=508)return false;
+            if(t.upper && x/256<696 && y/256<768)return false;
             // This preview still stops at pit edges and retries a missed jump.
             if(air ? z>ground+h.z : std::abs(z-ground)>6)return false;
             h.x=x/256;h.y=y/256;rx=x%256;ry=y%256;
@@ -125,6 +132,10 @@ struct Control {
                 h.z+=hop.fall[fall++];
             }
             vx=h.face*(longHop?1024:768);
+        } else if(t.upper && age>=32 && !striking) {
+            // Keep the final pose for a short descent to a lower screw head.
+            frame=m.jump.back();
+            h.z-=5;
         } else if(striking) {
             int i=std::min(airStrike++,movingStrike?31:int(m.attacks[0].flags.size())-1);
             frame=movingStrike?extra.airFrames[i]:m.attacks[0].first+i;
@@ -150,6 +161,9 @@ struct Control {
         bool descending=run?(striking || age>(longHop?21:17)):age>20;
         if(descending && z>=ground+h.z && z>=250 && z<800) {
             land(h,z,run && !striking);
+        } else if(t.upper && !run && !striking && age>=31 && age<41 &&
+                  z>=404 && z<ground && ground-z<=48) {
+            ++age;
         } else if((!run && age>=(striking && !movingStrike && !h.heavy?33:31)) ||
                   h.z< -64) {
             recover(h);

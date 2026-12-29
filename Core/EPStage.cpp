@@ -79,7 +79,7 @@ struct Game {
     bool guardArt(Kind k) const {
         return pack && pack->stageEnemies && (k==Kind::Trans || k==Kind::Stander);
     }
-    Control::Terrain terrain(int limit) const {return {floor,layout,limit,view.eastOpen!=0};}
+    Control::Terrain terrain(int limit) const {return {floor,layout,limit,view.eastOpen!=0,view.upper};}
     // Use the PC approach rectangle and ground check. The preview skips the
     // script and dialogue between the trigger and the stair installation.
     bool openEast() {
@@ -208,6 +208,29 @@ struct Game {
         }
         sync();
     }
+    struct Guide {int hint; Point at;};
+    Guide upperGuide() const {
+        const auto &h=view.hero;
+        const int z=control.ground;
+        if(view.upper<2 || (view.upper==2 && z>=459))return {EP_GUIDE_FIGHT,{}};
+        // The three broad screw heads overlap on screen. Aim at the next
+        // reachable rim using world coordinates, not the projected sprite Y.
+        if(z<508) {
+            if(z<459 && (h.x<285 || h.x>360))return {EP_GUIDE_CENTER,{329,h.y}};
+            if(z>=459 && (h.x<210 || h.x>390 || z==459))return {EP_GUIDE_CENTER,{253,h.y}};
+            return {EP_GUIDE_CLIMB,{h.x,h.y-40}};
+        }
+        if(z<580) {
+            if(h.x<580)return {EP_GUIDE_CROSS,{620,786}};
+            if(h.x>=732 && z>=546)return {EP_GUIDE_NORTH,{h.x,714}};
+            if(h.y<778 && z<546)return {EP_GUIDE_DOWN,{h.x,786}};
+            if(h.y>=800)return {EP_GUIDE_UP,{h.x,786}};
+            return {EP_GUIDE_STEP,{760,h.y}};
+        }
+        if(h.y>735)return {EP_GUIDE_NORTH,{h.x,712}};
+        if(h.x<984)return {EP_GUIDE_EAST,{1000,712}};
+        return {EP_GUIDE_ENTRY,{h.x,670}};
+    }
     void sync() {
         view.cameraX=camera.x;view.cameraY=camera.y;
         view.backX=camera.backX;view.backY=camera.backY;
@@ -215,6 +238,7 @@ struct Game {
         view.pcMotion=detailed();
         view.hasNext=pack && pack->linked();
         view.mapIndex=layout.second;
+        view.guide=upperGuide().hint;
         view.stageEnemies=pack && pack->stageEnemies;
         view.running=control.running();
         view.longJumpReady=control.longJumpReady();
@@ -333,12 +357,45 @@ struct Game {
         }
         if(riding)control.ground=motion.ground=z;
     }
+    void addDisc(Point at,int vx,int vy) {
+        units.push_back({Kind::Disc,at.x,at.y,3,3});
+        auto &disc=units.back().disc;
+        disc.speedX=vx;disc.speedY=vy;
+    }
+    void upperLanding() {
+        view.upper=1;
+        units.clear();
+        // createObjects1: two discs below the broad screw heads, one above.
+        // Keep the third on its original shelf until the lower pair is gone.
+        addDisc({315,1006},108,32);
+        addDisc({238,995},90,40);
+        addDisc({375,843},110,50);
+        view.enemies=view.defeated+3;
+        view.phase=0;
+    }
+    void startUpper(bool heavy) {
+        reset();
+        arrive();
+        view.hero={475,1064,0,-1,int(heavy),0,0,8,0};
+        view.passage=spawnDelay=0;
+        view.keyPhase=4;keyAge=83;
+        view.liftHeight=342;
+        writeHeight(62,135,404,1);
+        writeHeight(63,135,0x8000+404);
+        moveLift();
+        control.ground=motion.ground=404;
+        camera={255,832,79,29};
+        upperLanding();
+        sync();
+    }
+    static bool northEntry(const Camera &cam) {
+        // Native north battle controller 0x7b3a0 reads view X and Y.
+        return cam.x>750 && cam.x<920 && cam.y<280;
+    }
     unsigned entranceTick() {
         const auto &h=view.hero;
         if(spawnDelay && !--spawnDelay) {
-            auto p=layout.placed.front().at;
-            units.push_back({Kind::Disc,p.x,p.y,3,3});
-            units.back().disc.speedY=40;
+            addDisc(layout.placed.front().at,110,40);
         }
         if(!view.keyPhase && camera.x>150)view.keyPhase=1;
         if(view.keyPhase>0 && keyAge<83)++keyAge;
@@ -416,7 +473,7 @@ struct Game {
             }
         }
         // Keep the closest unengaged group in view until its encounter ends.
-        int limit=layout.second?550:layout.width-20;
+        int limit=layout.second?(view.upper==3?1060:550):layout.width-20;
         for(size_t i=0;i<units.size();++i) {
             const auto &e=units[i];
             if(!foe(e.type) || !e.hp)continue;
@@ -519,6 +576,10 @@ struct Game {
                 } else if(foe(e.type) && foeStep(e,e.x+h.face*7,e.y))e.x=std::clamp(e.x+h.face*7,layout.view.x+18,layout.width-20);
             }
             if(detailed() && e.type==Kind::Disc) {
+                if(view.upper==1 && e.y<900) {
+                    e.disc.frame=550+time%31;
+                    continue;
+                }
                 if(std::abs(diff)<=178 && std::abs(depth)<=78)engaged=true;
                 if(e.disc.step(e.x,e.y,e.face,floor,layout,pack->cast[2],h,control.ground))
                     receiveHit(e.face);
@@ -572,10 +633,13 @@ struct Game {
         if(!h.hp)view.complete=-1;
         if(layout.second) {
             view.phase=engaged?1:0;
-            if(view.keyPhase==4 && h.hp && !control.airborne() && h.y<1080 && control.ground>=404) {
-                view.complete=1;
-                ev|=EP_SOUND_PICK;
+            if(!view.upper && view.keyPhase==4 && h.hp && !control.airborne() &&
+               h.y<1080 && control.ground>=404) {
+                upperLanding();
+                ev|=EP_SOUND_PICK|EP_STAGE_UPPER;
             }
+            if(view.upper==1 && view.enemies-view.defeated==1)view.upper=2;
+            if(view.upper==2 && view.enemies==view.defeated)view.upper=3;
         } else if(view.defeated==view.enemies && h.hp) {
             view.phase=2;
             int gx=h.x-layout.gate.x,gy=h.y-layout.gate.y;
@@ -589,6 +653,11 @@ struct Game {
         if(pack && (h.x>=2600 || (layout.second && view.keyPhase==4))) {
             int target=std::clamp(heroY()-128,0,layout.height-SH);
             camera.y+=std::clamp(target-camera.y,-4,4);
+            if(layout.second)camera.backY=std::max(18,98-camera.y/12);
+        }
+        if(view.upper==3 && h.hp && !control.airborne() && control.ground>=580 && northEntry(camera)) {
+            view.complete=1;
+            ev|=EP_SOUND_PICK;
         }
         sync();
         return ev;
@@ -746,8 +815,11 @@ struct HDView:PixelCanvas {
             else if(g.view.keyPhase==3)goal={475,1088};
             else goal={475,1064};
         }
+        const auto guide=g.upperGuide();
+        if(guide.hint!=EP_GUIDE_FIGHT)goal=guide.at;
         int dx=goal.x-h.x,dy=goal.y-h.y;
-        if((std::abs(dx)>68 || std::abs(dy)>20 || (!found && !g.layout.second)) && !g.view.complete) {
+        if((guide.hint!=EP_GUIDE_FIGHT || std::abs(dx)>68 || std::abs(dy)>20 ||
+            (!found && !g.layout.second)) && !g.view.complete) {
             if(!g.layout.second && h.x<2580 && dx>160)dy=1130-h.y;
             if(g.layout.second && g.view.keyPhase==3 && std::abs(dx)>14)dy=0;
             if(h.x>=2664 && h.y>=1088){
@@ -1048,6 +1120,8 @@ int ep_stage_attach_hd(void *handle,const char *root,EPStagePNG decode,char *err
             for(auto p:{Point{73,1122},Point{48,1129},Point{246,1138},Point{300,1160}})
                 require(f.heightAt(p.x,p.y,next)==300,hd::formatError);
             require((f.data[18+7*(136*400+59)]>>2)==2,hd::formatError);
+            require(f.heightAt(475,1064,next)==404 && f.heightAt(315,1006,next)==404 &&
+                    f.heightAt(238,995,next)==404 && f.heightAt(375,843,next)==465,hd::formatError);
         }
         if(g.layout.second)g.swapMap();
         g.floor=std::move(floor);
@@ -1067,6 +1141,11 @@ void ep_stage_start_next(void *handle) {
     g.reset();
     g.arrive();
     g.sync();
+}
+void ep_stage_start_upper(void *handle,int heavy) {
+    if(!handle)return;
+    auto &g=*static_cast<ep::Game*>(handle);
+    if(g.view.hasNext)g.startUpper(heavy!=0);
 }
 void ep_stage_close(void *handle) {delete static_cast<ep::Game*>(handle);}
 unsigned ep_stage_tick(void *handle,unsigned keys) {
