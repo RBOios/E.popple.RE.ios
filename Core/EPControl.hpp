@@ -71,7 +71,11 @@ struct Control {
                 } else if(t.crossing==50) {
                     int px=x/256,py=y/256;
                     if(px<1552 || px>2152 || py<1000 || py>1047 || z<732 || z>886)return false;
-                } else if(t.crossing==61) {
+                } else if(t.crossing==67) {
+                    if(x/256<944 || x/256>1136 || y/256<1040 || y/256>=1080 || z<691 || z>695)return false;
+                } else if(t.crossing==73 || t.crossing==74) {
+                    if(x/256<930 || x/256>1056 || y/256<976 || y/256>=1000 || z!=907)return false;
+                } else if(t.crossing==61 || (t.crossing>=64 && t.crossing<=66)) {
                     int px=x/256,py=y/256;
                     if(px<1880 || px>2056 || py<880 || py>=936 || z!=1076)return false;
                 } else if(t.crossing>=47) {
@@ -239,7 +243,7 @@ struct Control {
         int z=t.support(h.x,h.y);
         bool descending=run?(striking || age>(longHop?21:17)):age>20;
         bool validLanding=!t.islandPath() || (z>=407 && z<=411);
-        if(descending && validLanding && z>=ground+h.z && z>=250 && (z<800 || t.crossing==50 || t.crossing==61)) {
+        if(descending && validLanding && z>=ground+h.z && z>=250 && (z<800 || t.crossing>=50)) {
             land(h,z,run && !striking);
         } else if(t.upper && !run && !striking && age>=31 && age<(t.north==3?48:41) &&
                   z>=404 && z<ground && ground-z<=(t.north==3?75:48)) {

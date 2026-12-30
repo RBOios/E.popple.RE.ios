@@ -728,7 +728,34 @@ static void checkRoute(Game &game,const char *root) {
                                             step(14,EP_HIT);assert(!v.eastDisk && v.picking==6);
                                             step(1,EP_HIT);assert(v.eastDisk && !v.complete);
                                             step(25,EP_HIT);
-                                            assert(v.crossing==63 && v.specialKey && v.eastDisk && h.hp==8 && v.complete==1);
+                                            assert(v.crossing==63 && v.specialKey && v.eastDisk && h.hp==8 && v.complete==!v.hasDiskLift);
+                                            if(v.hasDiskLift) {
+                                                step(22,0);step(36,EP_JUMP);
+                                                assert(v.crossing==64 && v.enemies-v.defeated==2);
+                                                step(360,EP_HIT);
+                                                assert(v.crossing==66 && v.tradeAction==5 && v.eastDisk && h.hp>0);
+                                                const int before=h.hp;
+                                                step(18,0);step(6,EP_HIT);
+                                                assert(v.crossing==67 && h.hp==before && v.specialKey && v.eastDisk);
+                                                step(30,0);step(68,EP_LEFT|EP_TOUCH_MOVE);step(10,0);
+                                                step(36,EP_JUMP);step(12,0);
+                                                assert(v.crossing==68 && v.tradeAction==6 && v.liftHeight==730);
+                                                step(5,EP_HIT);
+                                                assert(v.crossing==69 && v.liftHeight==734 && v.specialKey && !v.eastDisk);
+                                                step(60,0);assert(v.liftHeight==770 && v.routeJump);
+                                                step(132,EP_JUMP);step(8,0);
+                                                assert(v.crossing==73 && v.enemies-v.defeated==2 && !v.centerDisk);
+                                                step(300,EP_HIT);assert(v.crossing==74 && h.hp>0);
+                                                step(90,EP_RIGHT|EP_TOUCH_MOVE);step(10,0);step(42,EP_JUMP);
+                                                assert(v.crossing==75 && v.pickupTarget==7 && !v.complete);
+                                                step(48,EP_HIT);
+                                                assert(v.crossing==76 && v.specialKey && !v.eastDisk && v.centerDisk && v.complete==1);
+                                                ep_stage_start_disk(&game,swap,0);checkStart();
+                                                assert(v.crossing==63 && v.eastDisk && v.specialKey && !v.centerDisk && !v.complete);
+                                                ep_stage_start_disk(&game,swap,1);checkStart();
+                                                assert(v.crossing==67 && h.heavy==swap && h.hp==8 && v.eastDisk && v.specialKey && !v.centerDisk);
+                                                std::puts("MAP002 disk guards, return, powered lift and center disk OK");
+                                            }
                                             std::puts("MAP002 conveyor, roller damage, clean jump, stair pause and east disk OK");
                                         }
                                         std::puts("MAP002 special key return, east road, four jumps and deck clear OK");

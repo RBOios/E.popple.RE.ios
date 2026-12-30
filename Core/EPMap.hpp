@@ -33,7 +33,7 @@ inline Bytes readFile(const fs::path &path,size_t limit) {
 }
 
 struct Point { int x=0,y=0; };
-enum class Kind { Disc, Trans, Stander, Capacitor, Belt, Scrap, Gate, Diod, Tracer };
+enum class Kind { Disc, Trans, Stander, Capacitor, Belt, Scrap, Gate, Diod, Tracer, Condens };
 struct Placement { Kind type; Point at; };
 struct EnemyStep {
     int frame,advance;

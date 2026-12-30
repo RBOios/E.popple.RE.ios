@@ -10,9 +10,12 @@ struct GuardMotion {
     State state=State::Idle;
     int age=0,frame=539,rx=0,ry=0,stop=0;
     int speedX=160,speedY=96;
+    bool condenser=false;
     bool eastRoad=false,stander=false,connected=false,warning=false;
 
     void configure(Kind type,int spawnX) {
+        condenser=type==Kind::Condens;
+        if(condenser){frame=0;speedX=128;speedY=80;}
         stander=type==Kind::Stander || type==Kind::Tracer;
         if(stander) {frame=314;speedY=64;}
         else if(spawnX==2844) {speedX=128;speedY=64;}
@@ -36,6 +39,12 @@ struct GuardMotion {
     // climbing a wall. Keep fractions on the axis that was not blocked.
     void move(int &x,int &y,int vx,int vy,const Floor &floor,const Layout &map) {
         auto can=[&](int nx,int ny) {
+            if(map.third && x>=1880 && y<936)
+                return nx>=1880 && nx<=2056 && ny>=880 && ny<936 &&
+                       floor.heightAt(nx,ny,map)==1076;
+            if(map.third && y<1000 && x<1100)
+                return nx>=930 && nx<=1056 && ny>=976 && ny<1000 &&
+                       floor.heightAt(nx,ny,map)==907;
             if(map.third && !eastRoad && x>=1376 && y<1112) {
                 if(nx<1384 || nx>1604 || ny<1050 || ny>1108)return false;
             } else if(map.third && eastRoad) {
@@ -53,8 +62,42 @@ struct GuardMotion {
         if(vx && can(fx/256,y)){x=fx/256;rx=fx%256;}
         if(vy && can(x,fy/256)){y=fy/256;ry=fy%256;}
     }
+    // The extended glove reaches the player in the last third of the punch.
+    bool stepCondens(int &x,int &y,int &face,const Floor &floor,const Layout &map,
+                     const EPStagePlayer &h,int ground,bool nearby,bool blocked) {
+        int dx=h.x-x,dy=h.y-y;
+        if(state==State::Recoil) {
+            frame=196+age;
+            if(++age==16)enter(State::Idle);
+            return false;
+        }
+        if(state==State::Attack) {
+            frame=121+age;
+            warning=age<28;
+            bool hit=!connected && !h.hurt && age>=29 && age<=35 &&
+                dx*face>=-6 && dx*face<=56 && std::abs(dy)<14 &&
+                std::abs(ground+h.z-floor.heightAt(x,y,map))<22;
+            if(hit)connected=true;
+            if(++age==48)enter(State::Idle);
+            return hit;
+        }
+        if(!nearby) {
+            if(state!=State::Idle)enter(State::Idle);
+            frame=age;age=(age+1)%15;return false;
+        }
+        if(dx)face=dx>0?1:-1;
+        if(std::abs(dx)<=42 && std::abs(dy)<6) {
+            enter(State::Attack);warning=true;return false;
+        }
+        if(state!=State::Chase)enter(State::Chase);
+        frame=80+age;age=(age+1)%27;
+        move(x,y,!blocked && std::abs(dx)>42?face*speedX:0,
+             dy>0?speedY:dy<0?-speedY:0,floor,map);
+        return false;
+    }
     bool step(int &x,int &y,int &face,const Floor &floor,const Layout &map,
               const hd::Bank &art,const EPStagePlayer &hero,int ground,bool nearby,bool blocked) {
+        if(condenser)return stepCondens(x,y,face,floor,map,hero,ground,nearby,blocked);
         const auto &p=map.patterns;
         int dx=hero.x-x,dy=hero.y-y;
         if(state==State::Recoil) {

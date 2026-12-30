@@ -24,15 +24,16 @@ typedef struct {
     int hasThird; // HD MAP002 entry available
     int hasCrossing, crossing; // 1 Tracers, 2 gap, 3 far bank, 4 ambush, 5 drops or legacy clear, 6 saws, 7 discs, 8 clear
     int hasSaws,drops,mines,planted; // drops bit 0 energy, bit 1 mine
-    int pickupTarget,picking; // 1 energy, 2 mine, 3 candy, 4 special key, 5 small battery, 6 east disk, 0 none
+    int pickupTarget,picking; // 1 energy, 2 mine, 3 candy, 4 special key, 5 small battery, 6 east disk, 7 center disk, 0 none
     int pickupNotice,healed; // ticks left for the last pickup, actual HP gained (-1 for mine)
     int hasIsland,dialogue; // crossing 8 path, 9 approach, 10 dialogue, 11 return or legacy clear
     int hasTrade,candy,specialKey; // 12 climb, 13 return shortcut, 14 deliver, 15 approach, 16 talk, 17 reward, 18 collect, 19 return or legacy clear
-    int tradeAction; // 1 shortcut to candy, 2 shortcut back, 3 give candy, 4 east road
+    int tradeAction; // 1 shortcut to candy, 2 shortcut back, 3 give candy, 4 east road, 5 return to lift, 6 insert disk
     int hasWestRoute,bridgeAge,westEnergy; // 20 saws, 21 discs, 22..27 steps, 28 bridge, 29 guard, 30 onward
     int hasUpperRoute,routeJump; // 30..33 posts, 34 combat, 35 climb, 36..40 return, 41 candy descent
     int hasEastRoute; // 19 return with key, 42..43 road, 44..46 posts, 47..49 upper deck
     int hasRamp,eastDisk,jumpWarning; // 49 launch, 50 incline, 51..59 stairs, 61 deck, 62..63 disk
+    int hasDiskLift,centerDisk; // 63..66 key battle, 67..72 lift, 73..76 center key
     int guide; // EP_GUIDE_* for the path above the lift
 } EPStageState;
 enum {
@@ -58,6 +59,7 @@ int ep_stage_attach_hd(void *handle, const char *root, EPStagePNG decode, char *
 enum { EP_HD_W=640, EP_HD_H=400 };
 void ep_stage_reset(void *handle);
 void ep_stage_start_next(void *handle);
+void ep_stage_start_disk(void *handle,int heavy,int byLift);
 void ep_stage_start_ramp(void *handle,int heavy);
 void ep_stage_start_east(void *handle,int heavy);
 void ep_stage_start_posts(void *handle,int heavy);

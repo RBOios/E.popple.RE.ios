@@ -189,9 +189,13 @@ private final class PracticeSession: ObservableObject {
         previous = allKeys
         sound("SELECT3")
     }
-    var canRetryUpper: Bool { inStage && (state.upper != 0 || state.mapIndex == 2) && (state.complete <= 0 || state.crossing == 11 || state.crossing == 19 || state.crossing == 49 || state.crossing == 63) }
+    var canRetryUpper: Bool { inStage && (state.upper != 0 || state.mapIndex == 2) && (state.complete <= 0 || state.crossing == 11 || state.crossing == 19 || state.crossing == 49 || state.crossing == 63 || state.crossing == 76) }
     func restart() {
         if canRetryUpper {
+            if state.hasDiskLift == 1 && state.crossing >= 63 {
+                begin(15, heavy: state.hero.heavy, farBank: state.crossing >= 67)
+                return
+            }
             if state.hasRamp == 1 && state.crossing >= 49 {
                 begin(14, heavy: state.hero.heavy)
                 return
@@ -258,6 +262,7 @@ private final class PracticeSession: ObservableObject {
             case .island: ep_stage_start_island(stage.engine, heavy)
             case .candy: ep_stage_start_trade(stage.engine, heavy)
             case .west: ep_stage_start_west(stage.engine, heavy, farBank ? 1 : 0)
+            case .disk: ep_stage_start_disk(stage.engine, heavy, farBank ? 1 : 0)
             case .ramp: ep_stage_start_ramp(stage.engine, heavy)
             case .east: ep_stage_start_east(stage.engine, heavy)
             case .posts: ep_stage_start_posts(stage.engine, heavy)
@@ -391,6 +396,7 @@ private final class PracticeSession: ObservableObject {
                     state.hasNorth == 1 ? [0, 3, 4, 5, 6, 1, 2] :
                     (state.hasNext == 1 ? [0, 3, 4, 1, 2] : [0, 1, 2])
                 if state.hasWestRoute == 1, let i = order.firstIndex(of: 10) {
+                    if state.hasDiskLift == 1 { order.insert(15, at: i + 1) }
                     if state.hasRamp == 1 { order.insert(14, at: i + 1) }
                     if state.hasEastRoute == 1 { order.insert(13, at: i + 1) }
                     order.insert(11, at: i)
@@ -442,7 +448,7 @@ private final class PracticeSession: ObservableObject {
                 sound("SELECT2")
             }
             if events & UInt32(EP_STAGE_LIFT) != 0 {
-                SessionLog.record("MAP001 · 첫 리프트 작동")
+                SessionLog.record(stage.map({ ep_stage_state($0.engine).mapIndex }) == 2 ? "MAP002 · 중앙 리프트 작동" : "MAP001 · 첫 리프트 작동")
                 sound("ITEMCHAN")
             }
             if events & UInt32(EP_STAGE_NORTH) != 0 {
@@ -466,6 +472,9 @@ private final class PracticeSession: ObservableObject {
             if events & UInt32(EP_STAGE_AMBUSH) != 0 {
                 switch stage.map({ ep_stage_state($0.engine).crossing }) ?? 0 {
                 case 42: SessionLog.record("MAP002 · 열쇠 보관 후 동쪽 길 진입")
+                case 64: SessionLog.record("MAP002 · 디스크 발판 전투")
+                case 65: SessionLog.record("MAP002 · 콘덴서 추가 등장")
+                case 73: SessionLog.record("MAP002 · 리프트 위 전투")
                 case 47: SessionLog.record("MAP002 · 동쪽 발판 전투")
                 case 34: SessionLog.record("MAP002 · 윗길 전투 진입")
                 case 29: SessionLog.record("MAP002 · 무너지는 다리 통과")
@@ -482,6 +491,7 @@ private final class PracticeSession: ObservableObject {
             if inStage, events & UInt32(EP_SOUND_PICK) != 0, let stage = stage {
                 let current = ep_stage_state(stage.engine)
                 if current.picking == 3 { SessionLog.record("MAP002 · 막대사탕 획득") }
+                else if current.picking == 7 { SessionLog.record("MAP002 · 두 번째 디스크 열쇠 획득") }
                 else if current.picking == 6 { SessionLog.record("MAP002 · 동쪽 디스크 열쇠 획득") }
                 else if current.crossing == 49 { SessionLog.record("MAP002 · 동쪽 발판 도착") }
                 else if current.picking == 4 { SessionLog.record("MAP002 · 특수 열쇠 획득") }
@@ -632,6 +642,9 @@ struct PracticeView: View {
                         if session.state.hasRamp == 1 {
                             choice(14, "MAP002 컨베이어부터 시작", "arrow.up.forward.square.fill")
                         }
+                        if session.state.hasDiskLift == 1 {
+                            choice(15, "MAP002 디스크 열쇠 획득 후 시작", "key.fill")
+                        }
                         choice(1, "혼자 연습", "person.fill")
                         choice(2, "둘이서 연습", "person.2.fill")
                         Text(session.notice.isEmpty ? padHint : session.notice)
@@ -755,6 +768,7 @@ struct PracticeView: View {
         if graphics == nil { return "기본 화면입니다. 홈에서 HD 자료를 연결할 수 있습니다." }
         if !session.ready { return "MAP000 HD 그래픽을 준비하고 있습니다." }
         if session.stage == nil { return "홈에서 HD 자료를 확인하세요." }
+        if session.state.hasDiskLift == 1 { return "HD 0.8.4 연결됨  ·  중앙 리프트를 타고 두 번째 디스크 열쇠를 얻을 수 있어요." }
         if session.state.hasRamp == 1 { return "HD 0.8.3 연결됨  ·  컨베이어와 경사로를 지나 디스크 열쇠를 얻을 수 있어요." }
         if session.state.hasEastRoute == 1 { return "HD 0.8.2 연결됨  ·  특수 열쇠를 보관하고 동쪽 발판까지 갈 수 있어요." }
         if session.state.hasUpperRoute == 1 { return "HD 0.8.1 연결됨  ·  윗길에서 사탕을 구해 아이에게 돌아갈 수 있어요." }
@@ -893,7 +907,20 @@ struct PracticeView: View {
                     if hero.x < 1937 { return "→ 파란 발판 앞으로 가세요" }
                     return "A로 파란 발판에 올라가세요"
                 case 62: return session.state.picking == 6 ? "디스크 열쇠 줍는 중" : "X로 디스크 열쇠 줍기"
-                case 63: return "동쪽 디스크 열쇠 획득"
+                case 63: return session.state.hasDiskLift == 1 ? "A로 내려가 열쇠 발판 전투 시작" : "동쪽 디스크 열쇠 획득"
+                case 64, 65: return "X를 계속 눌러 양쪽의 적을 처치하세요"
+                case 66: return "X를 다시 눌러 중앙 리프트 앞으로 이동"
+                case 67:
+                    if hero.x > 1062 { return "← 왼쪽 리프트 앞으로 이동" }
+                    if hero.x < 1002 { return "→ 오른쪽 리프트 앞으로 이동" }
+                    if hero.y > 1068 { return "↑ 리프트에 조금 더 다가가세요" }
+                    return "A로 리프트에 올라가세요"
+                case 68: return "X로 동쪽 디스크 열쇠 넣기"
+                case 69...72: return session.state.liftHeight < 770 ? "리프트 상승 중" : "A를 꾹 눌러 기둥을 오르세요"
+                case 73: return "X로 위층의 적 두 마리 처치"
+                case 74: return hero.x < 1040 ? "→ 오른쪽 열쇠 앞으로 이동" : "A로 열쇠 발판에 올라가세요"
+                case 75: return session.state.picking == 7 ? "두 번째 디스크 열쇠 줍는 중" : "X로 두 번째 디스크 열쇠 줍기"
+                case 76: return "두 번째 디스크 열쇠 획득"
                 case 20:
                     if hero.x <= 780 { return "A로 왼쪽 발판에 오르세요" }
                     if hero.y >= 1296 { return "↑ 톱날 다리와 나란히 서세요" }
@@ -1084,6 +1111,7 @@ struct PracticeView: View {
     private var jumpLabel: String {
         if !session.inStage { return "점프" }
         if session.state.dialogue != 0 { return "다음" }
+        if session.state.crossing == 63 && session.state.hasDiskLift == 1 { return "내리기" }
         if session.state.routeJump != 0 {
             return session.state.candy == 1 ? "내리기" : "오르기"
         }
@@ -1092,6 +1120,7 @@ struct PracticeView: View {
     private var attackLabel: String {
         if session.inStage && session.state.dialogue != 0 { return "대화" }
         if session.inStage && session.state.picking != 0 { return "줍는 중" }
+        if session.inStage && session.state.tradeAction == 6 { return "삽입" }
         if session.inStage && session.state.tradeAction == 3 { return "건네기" }
         if session.inStage && session.state.tradeAction != 0 { return "이동" }
         return session.inStage && session.state.pickupTarget != 0 ? "줍기" : "공격"
@@ -1119,6 +1148,7 @@ struct PracticeView: View {
     private var resultTitle: String {
         if !session.inStage { return "연습 완료  ·  5 / 5" }
         if session.state.complete < 0 { return "다시 도전해 보세요" }
+        if session.state.crossing == 76 { return "MAP002  ·  두 번째 디스크 열쇠 획득" }
         if session.state.crossing == 63 { return "MAP002  ·  디스크 열쇠 획득" }
         if session.state.crossing == 49 { return "MAP002  ·  동쪽 발판 도착" }
         if session.state.crossing == 19 { return "MAP002  ·  특수 열쇠 획득" }
@@ -1131,6 +1161,9 @@ struct PracticeView: View {
     }
 
     private var retryLabel: String {
+        if session.state.hasDiskLift == 1 && session.state.crossing >= 63 {
+            return session.state.crossing >= 67 ? "중앙 리프트부터 재도전" : "열쇠 발판부터 재도전"
+        }
         if session.state.hasRamp == 1 && session.state.crossing >= 49 { return "컨베이어부터 재도전" }
         if session.state.hasEastRoute == 1 && (session.state.crossing == 19 || session.state.crossing >= 42) {
             return "동쪽 길부터 재도전"

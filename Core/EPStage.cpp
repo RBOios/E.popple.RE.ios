@@ -21,7 +21,7 @@ using Hero=EPStagePlayer;
 constexpr int SW=EP_STAGE_W, SH=EP_STAGE_H;
 constexpr RGB violet=0xeab3ff, peach=0xff7461;
 int sign(int x) {return (x>0)-(x<0);}
-bool foe(Kind k) { return k==Kind::Tracer || k==Kind::Diod || k==Kind::Disc || k==Kind::Trans || k==Kind::Stander; }
+bool foe(Kind k) { return k==Kind::Condens || k==Kind::Tracer || k==Kind::Diod || k==Kind::Disc || k==Kind::Trans || k==Kind::Stander; }
 
 void verifyRetail(const Bytes &raw) {
     require(raw.size()==1578832,"이 버전의 Popple.exe를 지원하지 않습니다.");
@@ -127,9 +127,10 @@ struct Game {
     }
     bool detailed() const {return pack && pack->extended();}
     bool guardArt(Kind k) const {
-        return pack && pack->stageEnemies && (k==Kind::Trans || k==Kind::Stander || k==Kind::Tracer);
+        return pack && pack->stageEnemies && (k==Kind::Trans || k==Kind::Stander || k==Kind::Tracer || k==Kind::Condens);
     }
     int guardBank(const Unit &e) const {
+        if(e.type==Kind::Condens)return 8;
         if(layout.third && e.type!=Kind::Stander)return e.type==Kind::Tracer?6:7;
         return e.type==Kind::Stander?4:3;
     }
@@ -354,6 +355,7 @@ struct Game {
         view.hasUpperRoute=view.hasWestRoute && pack->upperStrip.w!=0;
         view.hasEastRoute=view.hasUpperRoute && pack->eastStrip.w!=0;
         view.hasRamp=view.hasEastRoute && pack->ramp.w!=0;
+        view.hasDiskLift=view.hasRamp && pack->diskTop.w!=0;
         view.routeJump=view.hasUpperRoute && !control.airborne() && !view.picking &&
                        !view.hero.punch && !damageTimer && routeLanding().next!=0;
         view.jumpWarning=0;
@@ -629,6 +631,12 @@ struct Game {
         auto &h=view.hero;
         if((view.crossing==11 && !view.hasWestRoute && h.x<=1232) || (view.crossing==30 && !view.hasUpperRoute))return 1;
         if(view.crossing==13 && view.candy && !view.hasUpperRoute)return 2;
+        if(view.crossing==66 && view.eastDisk)return 5;
+        if(view.crossing==68 && view.eastDisk && control.ground==730 &&
+           h.x>=1024 && h.x<1048 && h.y>=1016 && h.y<1024) {
+            size_t cell=12+7*size_t(h.y/8*floor.cols+h.x/8);
+            if((floor.data[cell+6]>>2)==6)return 6;
+        }
         if(view.crossing==19 && view.specialKey && view.hasEastRoute && h.x<=1232)return 4;
         if(view.crossing==14 && view.candy && h.x>=1392 && h.x<floor.cols*8 &&
            h.y>=0 && h.y<floor.rows*8) {
@@ -676,8 +684,57 @@ struct Game {
         camera={1432,562,336,52};
         sync();
     }
+    void returnToDiskLift() {
+        auto &h=view.hero;
+        units.clear();control=Control{};
+        h.x=1100;h.y=1056;h.z=h.hurt=damageTimer=0;h.face=-1;
+        control.interrupt(h);view.pickupNotice=0;pickupHeld=true;
+        view.crossing=67;view.liftHeight=730;
+        control.ground=motion.ground=terrain(layout.width).support(h.x,h.y);
+        camera={940,472,251,59};
+        sync();
+    }
+    void startDisk(bool heavy,bool byLift) {
+        startRamp(heavy);
+        view.eastDisk=1;
+        if(byLift) {
+            view.defeated=view.enemies=21;
+            returnToDiskLift();return;
+        }
+        view.crossing=63;
+        auto &h=view.hero;h.x=1965;h.y=854;
+        control.ground=motion.ground=terrain(layout.width).support(h.x,h.y);
+        camera={1805,-93,336,105};
+        sync();
+    }
+    void diskWave(int phase) {
+        units.clear();view.crossing=phase;
+        view.enemies=view.defeated+2;
+        auto spawn=[&](Kind kind,int x,int y) {
+            units.push_back({kind,x,y,4,4});
+            auto &e=units.back();e.face=sign(view.hero.x-x);
+            e.guard.configure(kind,x);
+            e.guard.speedX=128;e.guard.speedY=80;
+        };
+        if(phase==73) {
+            // KeyProcess creates two Trans1. Keep their chase on the same
+            // walkable tier as the hero instead of trapping them on posts.
+            spawn(Kind::Trans,942,984);spawn(Kind::Trans,1056,986);
+        } else {
+            // ControlKey1Stage2, left and right portals on the east deck.
+            spawn(phase==64?Kind::Trans:Kind::Condens,1907,898);
+            spawn(Kind::Condens,2022,898);
+        }
+    }
     unsigned eastTick() {
         if(control.airborne())return 0;
+        if((view.crossing==64 || view.crossing==65 || view.crossing==73) &&
+           view.defeated==view.enemies) {
+            control.interrupt(view.hero);units.clear();pickupHeld=view.crossing!=64;
+            if(view.crossing==64) {diskWave(65);return EP_STAGE_AMBUSH;}
+            ++view.crossing;
+            return EP_SOUND_PICK;
+        }
         if((view.crossing==42 || view.crossing==47) && view.defeated==view.enemies) {
             ++view.crossing;control.interrupt(view.hero);units.clear();pickupHeld=true;
             return EP_SOUND_PICK;
@@ -693,6 +750,13 @@ struct Game {
     Landing routeLanding() const {
         auto &h=view.hero;
         switch(view.crossing) {
+        case 63: if(view.hasDiskLift)return {{1965,904},1076,64};break;
+        case 67: if(std::abs(h.x-1032)<=30 && h.y<=1068)return {{1032,1020},730,68};break;
+        case 69: if(view.liftHeight==770)return {{1082,1022},813,70};break;
+        case 70: return {{1074,1006},845,71};
+        case 71: return {{1032,1000},885,72};
+        case 72: return {{1000,984},907,73};
+        case 74: if(h.x>=1040)return {{1124,957},923,75};break;
         case 49: if(view.hasRamp)return {{1588,1016},732,50};break;
         case 50: if(h.x>=2032 && h.y>=1024)return {{2120,1018},922,51};break;
         case 51: return {{2096,1004},956,52};
@@ -730,7 +794,10 @@ struct Game {
     }
     Landing destination{};
     void constrainRouteCamera() {
-        if(view.crossing>=50) {
+        if(view.crossing>=67) {
+            camera.x=std::clamp(camera.x,704,1088);
+            camera.y=std::clamp(camera.y,0,472);
+        } else if(view.crossing>=50) {
             // The disk is only 31 pixels below the top of the map. Leave
             // space above the platform for the hero and the pickup animation.
             camera.x=std::clamp(camera.x,1472,2048);
@@ -766,6 +833,9 @@ struct Game {
                 control.land(h,destination.height,false);motion.ground=control.ground;
                 view.crossing=destination.next;
                 if(view.crossing==12)h.face=1;
+                if(view.crossing==64 || view.crossing==73) {
+                    diskWave(view.crossing);ev|=EP_STAGE_AMBUSH;
+                }
                 if(view.crossing==47) {
                     view.enemies=view.defeated+3;
                     for(Point pos:{Point{1580,1072},Point{1436,1060}}) {
@@ -885,6 +955,7 @@ struct Game {
     int pickupTarget() const {
         const auto &h=view.hero;
         if(!view.picking && !control.airborne() && h.hp && !h.z) {
+            if(view.crossing==75 && !view.centerDisk && control.ground==923)return 7;
             if(view.crossing==62 && !view.eastDisk && control.ground==1123)return 6;
             if(view.crossing==22 && view.westEnergy && std::abs(h.x-689)<=29 &&
                std::abs(h.y-1264)<=21)return 5;
@@ -909,7 +980,7 @@ struct Game {
         if(!view.picking) {
             view.picking=target;pickupAge=0;pickupHeld=true;
             control.interrupt(h);
-            int dx=(target==6?1965:target==5?689:target==4?1566:target==3?947:target==1?energySpot.x:mineSpot.x)-h.x;
+            int dx=(target==7?1124:target==6?1965:target==5?689:target==4?1566:target==3?947:target==1?energySpot.x:mineSpot.x)-h.x;
             if(dx)h.face=sign(dx);
             view.pickupNotice=0;
         }
@@ -928,6 +999,8 @@ struct Game {
                 view.specialKey=1;
             } else if(view.picking==6) {
                 view.eastDisk=1;
+            } else if(view.picking==7) {
+                view.centerDisk=1;
             } else {
                 view.mines=1;view.healed=-1;
             }
@@ -935,7 +1008,8 @@ struct Game {
             event=EP_SOUND_PICK;
         }
         if(pickupAge>34) {
-            if(view.picking==6) {view.crossing=63;view.complete=1;}
+            if(view.picking==7) {view.crossing=76;view.complete=1;}
+            if(view.picking==6) {view.crossing=63;view.complete=!view.hasDiskLift;}
             if(view.picking==4) {view.crossing=19;view.complete=!view.hasEastRoute;}
             view.picking=0;
         }
@@ -1192,6 +1266,12 @@ struct Game {
         if((edge&EP_HIT) && !(edge&(EP_JUMP|EP_SWAP))) {
             if(int target=pickupTarget())return pickupTick(target);
             if(int action=tradeAction()) {
+                if(action==5) {returnToDiskLift();return EP_SOUND_PICK;}
+                if(action==6) {
+                    view.eastDisk=0;view.crossing=69;
+                    pickupHeld=true;control.interrupt(h);sync();
+                    return EP_STAGE_LIFT;
+                }
                 if(action==4) {eastRoad();return EP_STAGE_AMBUSH;}
                 if(action==3) {
                     view.candy=0;view.crossing=15;
@@ -1205,7 +1285,15 @@ struct Game {
         // Sequential pole jumps accept held A. The first jump and the
         // jump onto the disk still require a new press.
         if(view.crossing>=51 && view.crossing<=59 && (input&EP_JUMP))edge|=EP_JUMP;
-        if(view.hasUpperRoute && (view.crossing==49 || view.crossing==62 ||
+        if(view.crossing==69 && view.liftHeight<770) {
+            control.ground=motion.ground=++view.liftHeight;
+            control.frame=view.tick%(h.heavy?29:61);
+            camera.y=heroY()-124;sync();
+            return view.liftHeight==770 ? EP_SOUND_PICK:0;
+        }
+        if(view.crossing>=69 && view.crossing<=72 && (input&EP_JUMP))edge|=EP_JUMP;
+        if(view.hasUpperRoute && (view.crossing==63 || view.crossing==68 || view.crossing==75 ||
+           (view.crossing>=69 && view.crossing<=72) || view.crossing==49 || view.crossing==62 ||
            (view.crossing>=51 && view.crossing<=59) || view.crossing==12 || view.crossing==13 ||
            view.crossing==41 || (view.crossing>=44 && view.crossing<=46) || (view.crossing>=31 && view.crossing<=33) ||
            (view.crossing>=37 && view.crossing<=39) ||
@@ -1661,6 +1749,14 @@ struct HDView:PixelCanvas {
         if(upper && cy<672)blit(pack.upperStrip,2*(704-cx),2*(288-cy));
         if((upper || g.view.crossing>=20) && cy<1024)
             blit(pack.westStrip,2*(384-cx),2*(672-cy));
+        if(g.view.crossing>=67) {
+            blit(pack.diskTop,2*(704-cx),-2*cy);
+            if(g.view.crossing>=69) {
+                blit(pack.diskPanel,2*(1023-cx),2*(539-cy));
+                int height=g.view.liftHeight;
+                blit(pack.diskLift,2*(1008-cx),2*(1321-height-cy),false,false,0,2*(770-height));
+            }
+        }
         if(g.view.crossing>=42)blit(pack.eastStrip,2*(1408-cx),2*(448-cy));
         if(g.view.hasRamp && g.view.crossing>=42) {
             blit(pack.ramp,2*(1472-cx),-2*cy);
@@ -1803,7 +1899,17 @@ struct HDView:PixelCanvas {
             oval(x,y,20,6,gold);oval(x,y,16,4,ink);
             glint(x,y-22-t/6%4,6,gold);
         }
-        if(g.view.crossing>=50 && !g.view.eastDisk) {
+        if(g.view.crossing>=67 && !g.view.centerDisk) {
+            int x=2*(1124-cx)+(g.view.crossing==75?52:0),y=2*(329-cy);
+            for(auto &p:pack.items.frames.at(1370+t/4%6))
+                blit(pack.items.images.at(p.id),x+2*p.x,y+2*p.y);
+            glint(x,y-54-t/6%4,6,gold);
+        }
+        if(g.view.hasDiskLift && g.view.eastDisk) {
+            for(auto &p:pack.items.frames.at(1355+t/4%12))
+                blit(pack.items.images.at(p.id),103+2*p.x,55+2*p.y);
+        }
+        if(g.view.crossing>=50 && g.view.crossing<=62 && !g.view.eastDisk) {
             int x=2*(1965-cx)+(g.view.crossing==62?56:0),y=2*(26-cy);
             for(auto &p:pack.items.frames.at(1355+t/4%12))
                 blit(pack.items.images.at(p.id),x+2*p.x,y+2*p.y);
@@ -2190,6 +2296,11 @@ void ep_stage_start_next(void *handle) {
     g.reset();
     g.arrive();
     g.sync();
+}
+void ep_stage_start_disk(void *handle,int heavy,int byLift) {
+    if(!handle)return;
+    auto &g=*static_cast<ep::Game*>(handle);
+    if(g.view.hasDiskLift)g.startDisk(heavy!=0,byLift!=0);
 }
 void ep_stage_start_ramp(void *handle,int heavy) {
     if(!handle)return;

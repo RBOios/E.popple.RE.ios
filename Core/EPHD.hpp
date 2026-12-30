@@ -122,7 +122,11 @@ struct Source {
         const auto high=read(paths.art()+"characters/"+name+".png",32*1024*1024);
         auto [w,h]=dimensions(low);
         auto [sw,sh]=dimensions(high);
-        require(w>0 && h>0 && w<=128 && h<=128 && sw==1920 && sh==1080,formatError);
+        require(w>0 && h>0 && w<=128 && h<=128,formatError);
+        // CONDENSX mixes 4x parts and legacy full-canvas parts.
+        if(sw==4*w && sh==4*h && name.rfind("CONDENSX/",0)==0)
+            return image("characters/"+name);
+        require(sw==1920 && sh==1080,formatError);
         size_t bytes=16*size_t(w)*h;
         require(remaining>=bytes,formatError);
         remaining-=bytes;
@@ -136,7 +140,7 @@ struct Source {
         auto p=read(paths.art()+name+".png",32*1024*1024);
         auto [sw,sh]=dimensions(p);
         if(w) {
-            require(w==1792 ? (sw==3584 && sh==3072) : w==768 ? (sw==1536 && sh==2304) : w==1408 ? (sw==2816 && sh==1536) : w==2048 ? (sw==4096 && sh==1408) : w==640 ? (sw==1280 && sh==1600) : w==3584 ? (sw==7168 && sh==1600) : w==2688 ? (sw==5376 && sh==1600) : w==1920 ? (sw==3840 && sh==1600) : w==1280 ? (sw==2560 && sh==1600) : w==6400 ? (sw==12800 && sh==4800) : (sw==3840 && sh==2546),formatError);
+            require(w==1792 ? (sw==3584 && sh==3072) : w==768 ? (sw==1536 && sh==2304) : w==1408 ? (sw==2816 && sh==2*h) : w==2048 ? (sw==4096 && sh==1408) : w==640 ? (sw==1280 && sh==1600) : w==3584 ? (sw==7168 && sh==1600) : w==2688 ? (sw==5376 && sh==1600) : w==1920 ? (sw==3840 && sh==1600) : w==1280 ? (sw==2560 && sh==1600) : w==6400 ? (sw==12800 && sh==4800) : (sw==3840 && sh==2546),formatError);
         } else if(crop.x) {
             require(sw==1920 && sh==1080 && crop.x<=sw && crop.y<=sh &&
                     crop.x>0 && crop.y>0 && crop.x%12==0 && crop.y%12==0,formatError);
@@ -206,7 +210,7 @@ struct Bank {
                 if(name=="DISCX") require(rects.count(part.id) && rects[part.id].x>0,formatError);
                 if(name=="TALK2X") {
                     images.emplace(part.id,src.image(std::string("dialogue/FNT2X")+label));
-                } else if(name=="BTRANSX" || name=="REGISTX" || name=="DIODX") {
+                } else if(name=="BTRANSX" || name=="REGISTX" || name=="DIODX" || name=="CONDENSX") {
                     require(images.size()<128,formatError);
                     images.emplace(part.id,src.fitted(name+label));
                 } else images.emplace(part.id,src.image("characters/"+name+label,0,0,rects[part.id]));
@@ -329,7 +333,7 @@ struct Pack {
     Bank items,blades,kid,talk;
     std::array<Image,29> conveyor;
     bool island=false,trade=false;
-    Image ramp;
+    Image ramp,diskTop,diskLift,diskPanel;
     std::array<Image,16> rollers;
     Image candyMap,westStrip,westPost,upperStrip,eastStrip;
     bool westRoute=false;
@@ -348,6 +352,15 @@ struct Pack {
                 p[3]=255;
             }
         }
+    }
+    void loadDisk(Source &src) {
+        src.remaining+=1408*576*4+2*1024*1024;
+        diskTop=src.image("stage-maps/MAP002-disk",1408,576);
+        diskLift=src.image("objects/BACKST2/0029");
+        diskPanel=src.image("objects/BACKST2/0030");
+        require(diskLift.w==112 && diskLift.h==128 && diskPanel.w==54 && diskPanel.h==46,formatError);
+        cast[8].add(0,14);cast[8].add(80,106);cast[8].add(121,168);cast[8].add(196,211);
+        cast[8].load(src,"CONDENSX");
     }
     void loadIsland(Source &src) {
         src.remaining+=896*800*4+2*1024*1024;
@@ -370,6 +383,7 @@ struct Pack {
                         if(src.has(src.paths.art()+"stage-maps/MAP002-ramp.png")) {
                             src.remaining+=1792*1536*4+1024*1024;
                             ramp=src.image("stage-maps/MAP002-ramp",1792,1536);
+                            if(src.has(src.paths.art()+"stage-maps/MAP002-disk.png"))loadDisk(src);
                             for(int i=0;i<16;++i)
                                 rollers[i]=src.image("objects/BACKST2/0"+std::to_string(204+i));
                         }
@@ -490,7 +504,8 @@ struct Pack {
         for(int k=westRoute?14:saws?29:473;k<=(trade?1547:north?589:576);k++) {
             if(k==28)continue;
             const bool disk=ramp.w && k>=1355 && k<=1366;
-            if(!disk && k>589 && (k<1377 || k>1404) && k!=1547)continue;
+            const bool center=diskTop.w && k>=1370 && k<=1375;
+            if(!disk && !center && k>589 && (k<1377 || k>1404) && k!=1547)continue;
             if(k<473 && k>42 && k!=83 && (k<193 || k>222))continue;
             if(k==577)continue;
             if(k>555 && k<565)continue;
@@ -501,7 +516,7 @@ struct Pack {
             for(int j=0;j<n;++j) {
                 size_t at=30+1566*5+6*(start+j);
                 int id=word(data,at),x=int16_t(word(data,at+2)),y=int16_t(word(data,at+4));
-                bool valid=disk?id==548+k-1355:k==1547?id==176:k>=1377?(id>=575 && id<=581):k>=473?(id>=410 && id<=522):((id>=10 && id<=25) || (id>=82 && id<=87));
+                bool valid=center?id==560+k-1370:disk?id==548+k-1355:k==1547?id==176:k>=1377?(id>=575 && id<=581):k>=473?(id>=410 && id<=522):((id>=10 && id<=25) || (id>=82 && id<=87));
                 require(valid && std::abs(x)<=128 && std::abs(y)<=128,formatError);
                 frame.push_back({id,x,y});
                 if(!items.images.count(id))
@@ -512,7 +527,7 @@ struct Pack {
     std::array<Image,6> stairs;
     bool extended() const {return moves[0].extra.enabled();}
     bool stageEnemies=false;
-    Bank cast[8];
+    Bank cast[9];
     bool crossing=false;
     bool north=false;
     Motion moves[2];
