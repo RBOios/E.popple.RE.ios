@@ -30,6 +30,7 @@ struct Control {
         int limit;
         bool eastOpen=false;
         int upper=0,north=0,crossing=0;
+        bool island=false;
         int height(int x,int y) const {
             if(map.second)return floor.heightAt(x,y,map);
             // MAP000 ControlEvent1 closes the approach at row 136. Its
@@ -54,11 +55,18 @@ struct Control {
             int z=t.support(x/256,y/256);
             if(t.map.third) {
                 // Only allow a gap crossing in flight after clearing the first bank.
-                if(t.crossing>=6) {
+                if(t.crossing==8) {
+                    // Two gaps flank the small capacitor platform. Only a jump
+                    // may cross the void. fly() recovers to the takeoff point.
+                    int px=x/256,py=y/256;
+                    if(px<734 || py<1248 || py>=1360)return false;
+                    if(!air && (z<407 || z>411))return false;
+                    if(air && z<407 && (px<1224 || px>1440))return false;
+                } else if(t.crossing>=6) {
                     if(x/256<734 || y/256<1248 || y/256>=1344 || z<407 || z>411)return false;
                 } else if(y/256<(t.crossing==5?1328:1352) || y/256>=1398)return false;
                 if(t.crossing>=3 && x/256<512)return false;
-                if(z<290 && !(air && t.crossing==2 && x/256>=410 && x/256<=610))return false;
+                if(z<290 && !(air && t.crossing==8) && !(air && t.crossing==2 && x/256>=410 && x/256<=610))return false;
                 if(t.crossing==1 && x/256>494)return false;
             }
             // The player cannot leave an unfinished encounter on a one-way
@@ -98,6 +106,13 @@ struct Control {
     }
 
     void belts(EPStagePlayer &h,const Terrain &t,const Camera &camera) {
+        if(t.map.third && t.island && t.crossing>=6 && !airborne() && !h.punch) {
+            // ConveyerController(1018,1100,984,1254,407,5,1,965,1252,3).
+            // Apply the same diagonal displacement as the animated arrows.
+            int lane=h.x-965-(h.y-1252);
+            if(ground==407 && h.y>=1252 && h.y<1336 && lane>=-8 && lane<43)
+                move(h,t,192,192);
+        }
         if(t.map.second)return;
         for(int i=0;i<2;i++) {
             int &ticks=beltAge[i],trigger=i?2071:1750;
@@ -187,7 +202,8 @@ struct Control {
         move(h,t,vx,vy,true);
         int z=t.support(h.x,h.y);
         bool descending=run?(striking || age>(longHop?21:17)):age>20;
-        if(descending && z>=ground+h.z && z>=250 && z<800) {
+        bool validLanding=t.crossing!=8 || (z>=407 && z<=411);
+        if(descending && validLanding && z>=ground+h.z && z>=250 && z<800) {
             land(h,z,run && !striking);
         } else if(t.upper && !run && !striking && age>=31 && age<(t.north==3?48:41) &&
                   z>=404 && z<ground && ground-z<=(t.north==3?75:48)) {

@@ -91,6 +91,8 @@ struct Game {
     int door=0,passAge=0,keyAge=0,liftDir=1,spawnDelay=0;
     Point walkFrom{},mine{};
     int bladeClock=0,mineAge=0,blast=0;
+    int conversationAge=0;
+    static constexpr int lines[6]={8,18,27,35,45,60};
     int pickupAge=0;
     bool pickupHeld=false;
     static constexpr Point energySpot{670,1350},mineSpot{700,1360};
@@ -111,7 +113,9 @@ struct Game {
         if(layout.third)return e.type==Kind::Tracer?6:7;
         return e.type==Kind::Stander?4:3;
     }
-    Control::Terrain terrain(int limit) const {return {floor,layout,limit,view.eastOpen!=0,view.upper,view.north,view.crossing};}
+    Control::Terrain terrain(int limit) const {
+        return {floor,layout,limit,view.eastOpen!=0,view.upper,view.north,view.crossing,view.hasIsland!=0};
+    }
     // Use the PC approach rectangle and ground check. The preview skips the
     // script and dialogue between the trigger and the stair installation.
     bool openEast() {
@@ -224,7 +228,7 @@ struct Game {
         camera={layout.view.x,layout.view.y,layout.back.x,layout.back.y};
         motion=MotionState{};
         control=Control{};
-        pickupAge=0;pickupHeld=false;
+        conversationAge=0;pickupAge=0;pickupHeld=false;
         held=0; vz=0; swing=0; damageTimer=0; view={};
         view.hero={layout.min.x,layout.min.y,0,1,0,0,0,8,0};
         view.gateX=layout.gate.x;view.gateY=layout.gate.y;
@@ -256,6 +260,12 @@ struct Game {
                 return {EP_GUIDE_CLIMB,{h.x,1284}};
             }
             if(view.crossing==6)return {EP_GUIDE_CROSS,{940,1270}};
+            if(view.hasIsland && view.crossing==8) {
+                if(h.x>=1392)return {EP_GUIDE_EAST,{1503,1340}};
+                if(h.y<1296 || h.y>1311)
+                    return {h.y<1296?EP_GUIDE_DOWN:EP_GUIDE_UP,{h.x,1304}};
+                return {EP_GUIDE_EAST,{h.x<1280?1318:1440,1304}};
+            }
             if(view.crossing>=7)return {EP_GUIDE_FIGHT,{}};
             if(view.crossing==2) {
                 if(h.y>1375 && !control.airborne())return {EP_GUIDE_GAP,{h.x,1368}};
@@ -305,6 +315,9 @@ struct Game {
         return {EP_GUIDE_ENTRY,{h.x,670}};
     }
     void sync() {
+        // MAP002's 1312-pixel skyline has 336 logical pixels of travel.
+        // Avoid both the older 320-unit wrap and an exposed right edge.
+        if(layout.third && pack && pack->island)camera.backX=std::min(336,16+camera.x/4);
         view.cameraX=camera.x;view.cameraY=camera.y;
         view.backX=camera.backX;view.backY=camera.backY;
         view.remaining=view.enemies-view.defeated;
@@ -314,6 +327,7 @@ struct Game {
         view.hasThird=pack && pack->entry.w!=0;
         view.hasCrossing=pack && pack->crossing;
         view.hasSaws=pack && pack->saws;
+        view.hasIsland=pack && pack->island;
         view.mapIndex=layout.third?2:int(layout.second);
         view.pickupTarget=pickupTarget();
         view.guide=upperGuide().hint;
@@ -549,6 +563,53 @@ struct Game {
         camera={h.x-160,1224,16+(h.x-160)/4,18};
         sync();
     }
+    void startIsland(bool heavy) {
+        startCrossing(heavy,true);
+        view.crossing=8;view.defeated=view.enemies=8;
+        view.hero.x=1168;view.hero.y=1304;
+        camera={1008,1073,268,18};
+        control.ground=motion.ground=terrain(layout.width).support(1168,1304);
+        sync();
+    }
+    // ControlStage2Event1. The PC exits this first conversation without
+    // awarding a key. The exchange is a separate, later event.
+    unsigned conversation(unsigned edge) {
+        auto &h=view.hero;
+        unsigned ev=0;
+        if(view.crossing==9) {
+            auto approach=[](int &v,int target,int speed){
+                v+=std::clamp(target-v,-speed,speed);
+            };
+            approach(camera.x,1360,3);approach(camera.y,1056,2);
+            bool walking=h.x!=1503 || h.y!=1340;
+            h.face=h.x>1503?-1:1;
+            approach(h.x,1503,2);approach(h.y,1340,1);
+            control.frame=walking?(h.heavy?30:62)+view.tick%30:0;
+            if(!walking && camera.x==1360 && camera.y==1056) {
+                view.crossing=10;view.dialogue=1;conversationAge=0;
+                ev=EP_STAGE_TALK;
+            }
+        } else {
+            control.frame=view.tick%(h.heavy?29:61);
+            conversationAge=std::min(144,conversationAge+1);
+            if(conversationAge>=12 && (edge&(EP_HIT|EP_JUMP))) {
+                if(view.dialogue==6) {
+                    view.crossing=11;view.complete=1;view.dialogue=0;
+                    ev=EP_SOUND_PICK;
+                } else {
+                    ++view.dialogue;conversationAge=0;ev=EP_STAGE_TALK;
+                }
+            }
+        }
+        sync();
+        return ev;
+    }
+    int bubbleFrame() const {
+        int i=view.dialogue-1;
+        constexpr int starts[]={0,10,20,28,40,50};
+        int start=starts[i];
+        return std::min(lines[i],start+conversationAge/2);
+    }
     void startRewards(bool heavy) {
         startCrossing(heavy,true);
         view.crossing=5;view.defeated=view.enemies=5;view.drops=3;
@@ -617,7 +678,18 @@ struct Game {
             ev|=EP_STAGE_AMBUSH;
         }
         if(view.crossing==7 && view.defeated==8 && !control.airborne()) {
-            view.crossing=8;view.complete=1;ev|=EP_SOUND_PICK;
+            view.crossing=8;
+            if(view.hasIsland) {
+                control.interrupt(h);
+                units.clear();view.planted=0;
+                ev|=EP_STAGE_ISLAND;
+            } else {view.complete=1;ev|=EP_SOUND_PICK;}
+        }
+        if(view.crossing==8 && view.hasIsland && !control.airborne() &&
+           h.x>1430 && h.x<1661 && h.y>1284 && h.y<1372) {
+            control.interrupt(h);h.hurt=damageTimer=0;
+            control.ground=motion.ground=407;
+            view.crossing=9;
         }
         return ev;
     }
@@ -718,6 +790,7 @@ struct Game {
         time=(time+1)%36000;
         unsigned ev=0, edge=input & ~held;
         held=input;
+        if(view.crossing==9 || view.crossing==10)return conversation(edge);
         if(view.passage) {
             ev=passageTick();
             sync();
@@ -796,7 +869,7 @@ struct Game {
             }
         }
         // Keep the closest unengaged group in view until its encounter ends.
-        int limit=layout.third?(view.crossing>=6?1240:view.crossing?755:390):view.north?1190:layout.second?(view.upper==3?1060:550):layout.width-20;
+        int limit=layout.third?(view.crossing==8?1640:view.crossing>=6?1240:view.crossing?755:390):view.north?1190:layout.second?(view.upper==3?1060:550):layout.width-20;
         for(size_t i=0;i<units.size();++i) {
             const auto &e=units[i];
             if(!foe(e.type) || !e.hp || e.diod.fall)continue;
@@ -1068,6 +1141,39 @@ struct HDView:PixelCanvas {
             for(int k=0;k<3;++k)p[k]=uint8_t(p[k]*(126+d/8)/256);
         }
     }
+    // The face and arrows on the MAP002 belt use the first BACKST2 images.
+    void belt() {
+        auto draw=[&](int i,int x,int y) {blit(pack.conveyor[i],2*(x-cx),2*(y-cy));};
+        auto &h=g.view.hero;
+        for(int side=0;side<2;++side) {
+            int x=950+56*side,y=1100-2*side;
+            double angle=std::atan2(double(y-g.heroY()+h.z+25),double(h.x-x));
+            int frame=(int(std::round(angle*7/3.14159265))+14)%14;
+            draw(frame,x-5+int(std::cos(angle)*7),y-4-int(std::sin(angle)*5));
+            int blink=(t+3*side)%168;
+            if(blink<12)draw(23+2*(std::min(blink,11-blink)/2)+side,934+57*side,1089-side);
+        }
+        for(int phase:{6,156,306}) {
+            int age=(t*3+phase)%450;
+            int i=age<330?14:age<339?15:age<346?16:age<357?17:
+                  age<366?18:age<375?19:age<384?20:21;
+            if(age<390)draw(i,966+age/4,1130+age/4);
+        }
+        draw(22,955,1110);
+    }
+    void islandEvent() {
+        int x=2*(1570-cx),y=2*(1180-cy);
+        shadow(x,y+3);
+        int frame=g.view.dialogue>=3?74+t/4%16:t/4%15;
+        for(auto &p:pack.kid.frames.at(frame))
+            blit(pack.kid.images.at(p.id),x+2*p.x,y+2*p.y);
+        if(g.view.crossing!=10)return;
+        bool player=g.view.dialogue==3 || g.view.dialogue==5;
+        // Keep the PC bubble and all of its glyphs together above the actors.
+        int bx=player?304:210,by=player?212:248;
+        for(auto &p:pack.talk.frames.at(g.bubbleFrame()))
+            blit(pack.talk.images.at(p.id),bx+2*p.x,by+2*p.y);
+    }
     void drawGate() {
         bool west=g.view.north>=3 && !g.layout.third;
         const int x=2*((west?62:g.layout.gate.x)-cx);
@@ -1115,6 +1221,7 @@ struct HDView:PixelCanvas {
         bool cover=g.view.passage && g.view.hero.y<g.view.gateY;
         if(pack.linked() && !cover)drawGate();
         if(g.layout.second && !g.layout.third)entrance();
+        if(g.layout.third && pack.island && cx>620 && cx<1120)belt();
         if(g.layout.third && g.view.hasSaws) {
             auto sprite=[&](const hd::Bank &bank,int frame,int x,int y) {
                 for(auto &p:bank.frames.at(frame))
@@ -1206,7 +1313,8 @@ struct HDView:PixelCanvas {
                 for(int k=0;k<3;k++)pixels[i+k]=uint8_t(pixels[i+k]*(14-fade)/14);
             return;
         }
-        if(g.view.pickupTarget || g.view.picking)return;
+        if(g.layout.third && pack.island && cx>1200)islandEvent();
+        if(g.view.crossing>=9 || g.view.pickupTarget || g.view.picking)return;
         if((g.view.north==1 || g.view.crossing==4) && !found)return;
         if(g.layout.second && !found) {
             if(g.spawnDelay)goal={246,1138};
@@ -1564,6 +1672,11 @@ void ep_stage_start_next(void *handle) {
     g.reset();
     g.arrive();
     g.sync();
+}
+void ep_stage_start_island(void *handle,int heavy) {
+    if(!handle)return;
+    auto &g=*static_cast<ep::Game*>(handle);
+    if(g.view.hasIsland)g.startIsland(heavy!=0);
 }
 void ep_stage_start_rewards(void *handle,int heavy) {
     if(!handle)return;

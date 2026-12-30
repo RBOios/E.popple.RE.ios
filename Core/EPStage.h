@@ -26,6 +26,7 @@ typedef struct {
     int hasSaws,drops,mines,planted; // drops bit 0 energy, bit 1 mine
     int pickupTarget,picking; // 1 energy, 2 mine, 0 none
     int pickupNotice,healed; // ticks left for the last pickup, actual HP gained (-1 for mine)
+    int hasIsland,dialogue; // crossing 8 path, 9 approach, 10 dialogue, 11 done
     int guide; // EP_GUIDE_* for the path above the lift
 } EPStageState;
 enum {
@@ -38,7 +39,7 @@ enum {
 // Touch flags supplement a horizontal direction. Hardware pads use the
 // original direction edges, independent of the touch gesture recognizer.
 enum { EP_TOUCH_MOVE=128, EP_TOUCH_RUN=256 };
-enum { EP_STAGE_W=320, EP_STAGE_H=200, EP_STAGE_DAMAGE=32, EP_STAGE_BREAK=64, EP_STAGE_RUN=128, EP_STAGE_MEDIUM=256, EP_STAGE_HEAVY=512, EP_STAGE_FINISH=1024, EP_STAGE_STAIRS=2048, EP_STAGE_ARRIVE=4096, EP_STAGE_LIFT=8192, EP_STAGE_UPPER=16384, EP_STAGE_NORTH=32768, EP_STAGE_KEY=65536, EP_STAGE_RETURN=131072, EP_STAGE_WEST_LIFT=262144, EP_STAGE_THIRD=524288, EP_STAGE_GAP=1048576, EP_STAGE_AMBUSH=2097152, EP_STAGE_LOOT=4194304, EP_STAGE_SAWS=8388608, EP_STAGE_MINE=16777216 };
+enum { EP_STAGE_W=320, EP_STAGE_H=200, EP_STAGE_DAMAGE=32, EP_STAGE_BREAK=64, EP_STAGE_RUN=128, EP_STAGE_MEDIUM=256, EP_STAGE_HEAVY=512, EP_STAGE_FINISH=1024, EP_STAGE_STAIRS=2048, EP_STAGE_ARRIVE=4096, EP_STAGE_LIFT=8192, EP_STAGE_UPPER=16384, EP_STAGE_NORTH=32768, EP_STAGE_KEY=65536, EP_STAGE_RETURN=131072, EP_STAGE_WEST_LIFT=262144, EP_STAGE_THIRD=524288, EP_STAGE_GAP=1048576, EP_STAGE_AMBUSH=2097152, EP_STAGE_LOOT=4194304, EP_STAGE_SAWS=8388608, EP_STAGE_MINE=16777216, EP_STAGE_ISLAND=33554432, EP_STAGE_TALK=67108864 };
 void *ep_stage_open(const char *play, char *error, int capacity);
 // PNG bytes are borrowed until the synchronous callback returns. It writes
 // top-down premultiplied RGBA, cropping the upper-left source rectangle first.
@@ -51,6 +52,7 @@ int ep_stage_attach_hd(void *handle, const char *root, EPStagePNG decode, char *
 enum { EP_HD_W=640, EP_HD_H=400 };
 void ep_stage_reset(void *handle);
 void ep_stage_start_next(void *handle);
+void ep_stage_start_island(void *handle,int heavy);
 void ep_stage_start_rewards(void *handle, int heavy);
 void ep_stage_start_crossing(void *handle, int heavy, int farBank);
 void ep_stage_start_return(void *handle, int heavy);

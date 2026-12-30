@@ -189,9 +189,13 @@ private final class PracticeSession: ObservableObject {
         previous = allKeys
         sound("SELECT3")
     }
-    var canRetryUpper: Bool { inStage && (state.upper != 0 || state.mapIndex == 2) && state.complete <= 0 }
+    var canRetryUpper: Bool { inStage && (state.upper != 0 || state.mapIndex == 2) && (state.complete <= 0 || state.crossing == 11) }
     func restart() {
         if canRetryUpper {
+            if state.hasIsland == 1 && state.crossing >= 8 {
+                begin(9, heavy: state.hero.heavy)
+                return
+            }
             if state.hasSaws == 1 && state.crossing >= 5 {
                 begin(8, heavy: state.hero.heavy)
                 return
@@ -208,13 +212,14 @@ private final class PracticeSession: ObservableObject {
     func begin(_ index: Int, heavy: Int32 = 0, farBank: Bool = false) {
         selected = index
         let players = index == 2 ? 2 : 1
-        let stageMode = index == 0 || index == 3 || index == 4 || index == 5 || index == 6 || index == 7 || index == 8
+        let stageMode = index == 0 || index == 3 || index == 4 || index == 5 || index == 6 || index == 7 || index == 8 || index == 9
         if stageMode {
             guard let stage = stage else {
                 notice = ready ? loadingError : "첫 맵을 준비하고 있습니다."
                 return
             }
-            if index == 8 { ep_stage_start_rewards(stage.engine, heavy) }
+            if index == 9 { ep_stage_start_island(stage.engine, heavy) }
+            else if index == 8 { ep_stage_start_rewards(stage.engine, heavy) }
             else if index == 7 { ep_stage_start_crossing(stage.engine, heavy, farBank ? 1 : 0) }
             else if index == 6 { ep_stage_start_return(stage.engine, heavy) }
             else if index == 5 { ep_stage_start_north(stage.engine, heavy) }
@@ -233,7 +238,7 @@ private final class PracticeSession: ObservableObject {
         touchRun.cancelGesture()
         let bank = farBank ? "MAP002 두 번째 발판 시작" : "MAP002 첫 전투 시작"
         let entries = ["MAP000 시작", "", "", "MAP001 바로 시작", "MAP001 리프트 위 시작",
-                       "MAP001 북쪽 전투 시작", "MAP001 열쇠 획득 후 시작", bank, "MAP002 아이템부터 시작"]
+                       "MAP001 북쪽 전투 시작", "MAP001 열쇠 획득 후 시작", bank, "MAP002 아이템부터 시작", "MAP002 디스크 전투 후 시작"]
         let entry = entries[index]
         SessionLog.record(inStage ? entry : "\(players)인 연습 시작")
         ep_practice_begin(&game, Int32(players))
@@ -348,7 +353,8 @@ private final class PracticeSession: ObservableObject {
                 }
             }
             if pressed.contains(.up) || pressed.contains(.down) {
-                let order = state.hasSaws == 1 ? [0, 3, 4, 5, 6, 7, 8, 1, 2] :
+                let order = state.hasIsland == 1 ? [0, 3, 4, 5, 6, 7, 8, 9, 1, 2] :
+                    state.hasSaws == 1 ? [0, 3, 4, 5, 6, 7, 8, 1, 2] :
                     state.hasCrossing == 1 ? [0, 3, 4, 5, 6, 7, 1, 2] :
                     state.hasNorth == 1 ? [0, 3, 4, 5, 6, 1, 2] :
                     (state.hasNext == 1 ? [0, 3, 4, 1, 2] : [0, 1, 2])
@@ -431,6 +437,13 @@ private final class PracticeSession: ObservableObject {
                 if current.pickupNotice > 0, current.picking != 0 {
                     SessionLog.record(current.healed < 0 ? "MAP002 · 지뢰 획득" : "MAP002 · 배터리 획득 · 체력 +\(current.healed)")
                 }
+            }
+            if events & UInt32(EP_STAGE_ISLAND) != 0 {
+                SessionLog.record("MAP002 · 디스크 전투 완료 · 징검다리 진입")
+            }
+            if events & UInt32(EP_STAGE_TALK) != 0 {
+                sound("SELECT1")
+                SessionLog.record("MAP002 · 아이와 대화 · \(stage.map { ep_stage_state($0.engine).dialogue } ?? 0)/6")
             }
             if events & UInt32(EP_STAGE_SAWS) != 0 {
                 SessionLog.record("MAP002 · 톱날 다리 도착")
@@ -549,6 +562,9 @@ struct PracticeView: View {
                         }
                         if session.state.hasSaws == 1 {
                             choice(8, "MAP002 아이템부터 시작", "gift.fill")
+                        }
+                        if session.state.hasIsland == 1 {
+                            choice(9, "MAP002 디스크 전투 후 시작", "figure.walk")
                         }
                         choice(1, "혼자 연습", "person.fill")
                         choice(2, "둘이서 연습", "person.2.fill")
@@ -673,6 +689,7 @@ struct PracticeView: View {
         if graphics == nil { return "기본 화면입니다. 홈에서 HD 자료를 연결할 수 있습니다." }
         if !session.ready { return "MAP000 HD 그래픽을 준비하고 있습니다." }
         if session.stage == nil { return "홈에서 HD 자료를 확인하세요." }
+        if session.state.hasIsland == 1 { return "HD 0.7.8 연결됨  ·  MAP002 징검다리와 아이의 첫 대화까지 진행할 수 있어요." }
         if session.state.hasSaws == 1 { return "MAP002  ·  두 번째 발판에서 배터리와 지뢰 가까이 가서 X로 주우세요." }
         if session.state.hasCrossing == 1 { return "HD 0.7.5 연결됨  ·  톱날 다리는 HD 0.7.6 PAK를 선택하세요." }
         if session.state.hasThird == 1 { return "HD 0.7.3 연결됨  ·  MAP002 전투는 홈에서 HD 0.7.6 PAK를 선택하세요." }
@@ -740,7 +757,19 @@ struct PracticeView: View {
                     return hero.y > 1340 ? "↑ 발판 위쪽 끝으로 이동" : "↑ 를 누른 채 A로 톱날 다리에 오르세요"
                 case 6: return "톱날이 들어가면 → 달리기 또는 A로 점프"
                 case 7: return session.state.mines > 0 ? "↓ + X로 지뢰 설치  ·  X로 공격" : "디스크와 높이를 맞추고 X로 공격하세요"
-                case 8: return "톱날 다리 통과  ·  디스크 전투 완료"
+                case 8:
+                    if session.state.hasIsland == 0 { return "디스크 전투 완료  ·  HD 0.7.8에서 계속" }
+                    if hero.x < 1130 { return "→ 오른쪽 징검다리로 이동하세요" }
+                    if hero.x >= 1392 { return "→ 아이에게 다가가세요" }
+                    if hero.z != 0 { return "→ 오른쪽을 계속 누르세요" }
+                    if hero.y < 1296 { return "↓ 조금 내려가서 작은 발판과 나란히 서세요" }
+                    if hero.y > 1311 { return "↑ 조금 올라가서 작은 발판과 나란히 서세요" }
+                    if hero.x < 1248 { return "→ 발판 끝까지 걸어가세요" }
+                    if hero.x < 1280 { return "→ 누른 채 A로 작은 발판까지 점프" }
+                    return "→ 작은 발판 끝에서 A로 한 번 더 점프"
+                case 9: return "아이에게 다가가는 중"
+                case 10: return "대화 \(session.state.dialogue)/6  ·  X 또는 A로 계속"
+                case 11: return "아이와 첫 대화 완료"
                 default: break
                 }
                 if session.state.guide == Int32(EP_GUIDE_DESCEND) { return "↓ 아래로 살짝 내려오세요" }
@@ -836,7 +865,7 @@ struct PracticeView: View {
                 action(.b, "교대", .pink, pad.diameter).offset(y: -radius)
                 runButton(pad).offset(x: -radius)
                 action(.x, attackLabel, .mint, pad.diameter).offset(x: radius)
-                action(.a, "점프", amber, pad.diameter).offset(y: radius)
+                action(.a, session.inStage && session.state.crossing == 10 ? "다음" : "점프", amber, pad.diameter).offset(y: radius)
             }
             .frame(width: pad.side, height: pad.side)
         } else {
@@ -844,7 +873,7 @@ struct PracticeView: View {
             let d: CGFloat = max(44, size * 0.46)
             ZStack {
                 action(.x, attackLabel, .mint, d, halo: 0).offset(x: -size*0.25)
-                action(.a, "점프", amber, d, halo: 0).offset(x: size*0.24, y: size*0.245)
+                action(.a, session.inStage && session.state.crossing == 10 ? "다음" : "점프", amber, d, halo: 0).offset(x: size*0.24, y: size*0.245)
                 if session.game.players == 1 {
                     action(.b, "교대", .pink, d, halo: 0).offset(x: size*0.24, y: -size*0.245)
                 }
@@ -888,6 +917,7 @@ struct PracticeView: View {
     }
 
     private var attackLabel: String {
+        if session.inStage && session.state.crossing == 10 { return "대화" }
         if session.inStage && session.state.picking != 0 { return "줍는 중" }
         return session.inStage && session.state.pickupTarget != 0 ? "줍기" : "공격"
     }
@@ -914,6 +944,7 @@ struct PracticeView: View {
     private var resultTitle: String {
         if !session.inStage { return "연습 완료  ·  5 / 5" }
         if session.state.complete < 0 { return "다시 도전해 보세요" }
+        if session.state.crossing == 11 { return "MAP002  ·  아이와 첫 대화 완료" }
         if session.state.crossing == 8 { return "MAP002  ·  디스크 전투 완료" }
         if session.state.crossing == 5 { return "MAP002  ·  두 발판 전투 완료" }
         if session.state.mapIndex == 2 { return "MAP002  ·  첫 발판 도착" }
@@ -922,6 +953,7 @@ struct PracticeView: View {
     }
 
     private var retryLabel: String {
+        if session.state.crossing >= 8 && session.state.hasIsland == 1 { return "징검다리부터 재도전" }
         if session.state.crossing >= 5 && session.state.hasSaws == 1 { return "아이템부터 재도전" }
         if session.state.crossing >= 3 { return "두 번째 발판에서 재도전" }
         if session.state.crossing != 0 { return "MAP002 첫 전투 재도전" }

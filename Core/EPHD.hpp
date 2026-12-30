@@ -136,7 +136,7 @@ struct Source {
         auto p=read(paths.art()+name+".png",32*1024*1024);
         auto [sw,sh]=dimensions(p);
         if(w) {
-            require(w==2688 ? (sw==5376 && sh==1600) : w==1920 ? (sw==3840 && sh==1600) : w==1280 ? (sw==2560 && sh==1600) : w==6400 ? (sw==12800 && sh==4800) : (sw==3840 && sh==2546),formatError);
+            require(w==3584 ? (sw==7168 && sh==1600) : w==2688 ? (sw==5376 && sh==1600) : w==1920 ? (sw==3840 && sh==1600) : w==1280 ? (sw==2560 && sh==1600) : w==6400 ? (sw==12800 && sh==4800) : (sw==3840 && sh==2546),formatError);
         } else if(crop.x) {
             require(sw==1920 && sh==1080 && crop.x<=sw && crop.y<=sh &&
                     crop.x>0 && crop.y>0 && crop.x%12==0 && crop.y%12==0,formatError);
@@ -203,7 +203,9 @@ struct Bank {
                 char label[16];
                 std::snprintf(label,sizeof label,"/%04d",part.id);
                 if(name=="DISCX") require(rects.count(part.id) && rects[part.id].x>0,formatError);
-                if(name=="BTRANSX" || name=="REGISTX" || name=="DIODX") {
+                if(name=="TALK2X") {
+                    images.emplace(part.id,src.image(std::string("dialogue/FNT2X")+label));
+                } else if(name=="BTRANSX" || name=="REGISTX" || name=="DIODX") {
                     require(images.size()<128,formatError);
                     images.emplace(part.id,src.fitted(name+label));
                 } else images.emplace(part.id,src.image("characters/"+name+label,0,0,rects[part.id]));
@@ -323,7 +325,37 @@ struct Pack {
     Floor otherFloor;
     Bytes initialFloor;
     Layout otherLayout;
-    Bank items,blades;
+    Bank items,blades,kid,talk;
+    std::array<Image,29> conveyor;
+    bool island=false;
+    // The retail speech outlines have transparent interiors. Fill only the
+    // area enclosed between the two edges of each scan line, once on load.
+    static void darkenBubble(Image &image) {
+        for(int y=0;y<image.h;++y) {
+            auto row=image.pixels.data()+4*image.w*y;
+            int l=0,r=image.w-1;
+            while(l<r && row[4*l+3]<96)++l;
+            while(l<r && row[4*r+3]<96)--r;
+            for(int i=l+1;i<r;++i) {
+                auto p=row+4*i;
+                int a=255-p[3];
+                for(int c=0;c<3;++c)p[c]=uint8_t(std::min(255,p[c]+(c==2?54:24)*a/255));
+                p[3]=255;
+            }
+        }
+    }
+    void loadIsland(Source &src) {
+        src.remaining+=896*800*4+2*1024*1024;
+        entry=src.image("stage-maps/MAP002-island",3584,800);
+        kid.add(0,14);kid.add(74,89);kid.load(src,"KID2X");
+        talk.add(0,8);talk.add(10,18);talk.add(20,35);talk.add(40,45);talk.add(50,60);talk.load(src,"TALK2X");
+        for(int id:{95,98,100})darkenBubble(talk.images.at(id));
+        for(int i=0;i<29;++i) {
+            char label[32];
+            std::snprintf(label,sizeof label,"objects/BACKST2/%04d",i);
+            conveyor[i]=src.image(label);
+        }
+    }
     bool saws=false,pickupFrames=false;
     void loadBlades(Source &src) {
         auto bytes=src.read(src.paths.raw()+"da3/BACKST2.NFS",28738);
@@ -349,7 +381,8 @@ struct Pack {
     void loadThird(Source &src) {
         // Load only the visible part of the lower strip,
         // starting at Y=1024. Never decode a third full-size board.
-        saws=src.has(src.paths.art()+"stage-maps/MAP002-saws.png");
+        island=src.has(src.paths.art()+"stage-maps/MAP002-island.png");
+        saws=island || src.has(src.paths.art()+"stage-maps/MAP002-saws.png");
         crossing=saws || src.has(src.paths.art()+"stage-maps/MAP002-crossing.png");
         if(!crossing && !src.has(src.paths.art()+"stage-maps/MAP002-entry.png"))return;
         auto raw=src.paths.raw()+"da5/";
@@ -362,7 +395,8 @@ struct Pack {
             src.remaining+=640*800*4;
             if(saws) {
                 src.remaining+=768*800*4;
-                entry=src.image("stage-maps/MAP002-saws",2688,800);
+                if(island)loadIsland(src);
+                else entry=src.image("stage-maps/MAP002-saws",2688,800);
                 loadBlades(src);
             } else entry=src.image("stage-maps/MAP002-crossing",1920,800);
             // Tracer1.show uses REGISTX frame 1300 plus the action index.

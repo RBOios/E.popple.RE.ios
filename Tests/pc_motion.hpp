@@ -152,7 +152,18 @@ static void checkControl() {
             assert(trial.tick(i==1?EP_HIT:0)==(i==15?unsigned(EP_SOUND_PICK):0u));
         assert(!trial.view.drops && trial.view.mines==1 && trial.view.healed==-1);
         std::puts("MAP002 X pickup, range, overlap, airborne and HP recovery OK");
-        std::puts("Second lift, MAP002 transfer and character retention OK");
+        // The first event requires a fresh button press per page and
+        // cannot grant the key belonging to the later exchange event.
+        trial.view.crossing=9;trial.view.hero.x=1503;trial.view.hero.y=1340;
+        trial.camera={1360,1056,0,18};trial.held=0;pack.island=true;
+        assert(trial.tick(EP_JUMP)==EP_STAGE_TALK);
+        for(int n=1;n<=6;++n) {
+            for(int j=0;j<80;++j)trial.tick(EP_JUMP);
+            assert(trial.view.dialogue==n && !trial.view.complete && trial.view.backX==336);
+            trial.tick(0);trial.tick(EP_JUMP);
+        }
+        assert(!trial.view.keyPhase && trial.view.crossing==11 && trial.view.complete);
+        std::puts("Second lift, MAP002 transfer, dialogue and character retention OK");
         trial.reset();
         assert(!trial.view.upper);
         assert(!trial.view.mapIndex && trial.floor.data==f.data && trial.view.hero.x==1180);
@@ -492,7 +503,7 @@ static void checkRoute(Game &game,const char *root) {
                         assert(v.crossing==7 && v.enemies==8 && game.units.size()==3);
                         step(1,EP_DOWN|EP_HIT);
                         assert(v.planted && !v.mines);
-                        for(int tick=0;tick<1800 && !v.complete;tick++) {
+                        for(int tick=0;tick<1800 && !v.complete && v.crossing==7;tick++) {
                             unsigned keys=EP_TOUCH_MOVE;
                             int best=10000;
                             for(auto &e:game.units)if(e.hp) {
@@ -506,7 +517,39 @@ static void checkRoute(Game &game,const char *root) {
                             }
                             step(1,keys);
                         }
-                        assert(v.complete==1 && v.crossing==8 && v.defeated==8 && h.hp>0);
+                        assert(v.complete==!v.hasIsland && v.crossing==8 && v.defeated==8 && h.hp>0);
+                        if(v.hasIsland) {
+                            int hp=h.hp;
+                            // Continue from the actual last enemy, then replay via the shortcut.
+                            for(int pass=0;pass<2;++pass) {
+                                if(pass) {
+                                    ep_stage_start_island(&game,swap);
+                                    assert(h.hp==8 && h.heavy==swap && v.crossing==8 && !v.dialogue);
+                                    h.x=1226;h.y=1304;
+                                    step(1,EP_JUMP);step(25,right);step(20,0);
+                                    assert(!h.z && h.x==1226 && !v.complete);
+                                }
+                                for(int n=0;n<220 && (h.y<1296 || h.y>1311);++n)
+                                    step(1,h.y<1296?EP_DOWN:EP_UP);
+                                assert(h.y>=1296 && h.y<=1311);
+                                step(155,right);assert(h.x>=1256 && h.x<1280);
+                                step(1,right|EP_JUMP);step(98,right);
+                                assert(h.x>=1344 && h.x<1380 && !h.z);
+                                step(1,right|EP_JUMP);step(160,right);
+                                assert(v.crossing==10 && v.dialogue==1 && h.x==1503 && h.y==1340);
+                                assert(2*v.backX+EP_HD_W<=game.pack->entrySky.w);
+                                assert(h.hp==(pass?8:hp) && h.heavy==swap && v.defeated==8);
+                                step(90,EP_RIGHT|EP_SWAP);
+                                for(int page=1;page<=6;++page) {
+                                    step(35,0);
+                                    assert(v.dialogue==page && !v.complete && h.heavy==swap);
+                                    assert(game.pack->talk.frames.count(game.bubbleFrame()));
+                                    step(40,page%2?EP_HIT:EP_JUMP);
+                                }
+                                assert(v.complete==1 && v.crossing==11 && !v.dialogue && !h.punch);
+                            }
+                            std::puts("MAP002 island gaps, recovery, retry, dialogue and held keys OK");
+                        }
                         ep_stage_start_rewards(&game,swap);
                         assert(v.drops==3 && !v.mines && !v.planted && !v.complete);
                         step(120,right);step(80,EP_UP);step(1,upJump);step(35,0);step(35,right|EP_TOUCH_RUN);
