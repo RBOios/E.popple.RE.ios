@@ -12,14 +12,14 @@ on:
           - macos-15-intel
           - macos-15
   push:
-    branches: [main, master]
+    branches: [port/0.7.6]
 
 permissions:
   contents: read
 
 jobs:
   ios:
-    runs-on: ${{ inputs.macos_runner == 'macos-15' && 'macos-15' || 'macos-15-intel' }}
+    runs-on: macos-15-intel
     timeout-minutes: 25
     steps:
       - name: Check out project
@@ -50,7 +50,32 @@ jobs:
           name: EPPort-iOS
           path: |
             build/EPPort-unsigned.ipa
-            build/EPPort-resign.ipa
           if-no-files-found: error
           retention-days: 14
           compression-level: 0
+
+  previous-builds:
+    name: Retain the verified replacement
+    needs: ios
+    if: github.event_name == 'push' && github.ref == 'refs/heads/port/0.7.6' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    permissions:
+      actions: write
+    steps:
+      - name: Retire previous run only after verifying the new artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo="repos/RBOios/E.popple.RE.ios/actions/runs"
+          test "$GITHUB_REPOSITORY" = 'RBOios/E.popple.RE.ios'
+          test "$(gh api "$repo/$GITHUB_RUN_ID/artifacts" --jq '[.artifacts[] | select(.name == "EPPort-iOS" and .expired == false and .size_in_bytes > 0)] | length')" = 1
+          if [[ "$(gh api "$repo" --jq '[.workflow_runs[] | select(.id == 52667660575 and .workflow_id == 470388195 and .run_number == 27 and .head_sha == "08bb1de0ca8404bb4bbbdc2435ea344a319405ee" and .status == "completed")] | length')" == 1 ]]; then
+            gh api --method DELETE "$repo/52667660575"
+          fi
+
+          if [[ "$(gh api "$repo" --jq '[.workflow_runs[] | select(.id == 52625278512 and .workflow_id == 470388195 and .run_number == 26 and .head_sha == "356edc329f435e39e579df1c272987ed57918894" and .status == "completed")] | length')" == 1 ]]; then
+            gh api --method DELETE "$repo/52625278512"
+          fi
