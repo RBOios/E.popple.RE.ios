@@ -189,9 +189,13 @@ private final class PracticeSession: ObservableObject {
         previous = allKeys
         sound("SELECT3")
     }
-    var canRetryUpper: Bool { inStage && (state.upper != 0 || state.mapIndex == 2) && (state.complete <= 0 || state.crossing == 11 || state.crossing == 19 || state.crossing == 49) }
+    var canRetryUpper: Bool { inStage && (state.upper != 0 || state.mapIndex == 2) && (state.complete <= 0 || state.crossing == 11 || state.crossing == 19 || state.crossing == 49 || state.crossing == 63) }
     func restart() {
         if canRetryUpper {
+            if state.hasRamp == 1 && state.crossing >= 49 {
+                begin(14, heavy: state.hero.heavy)
+                return
+            }
             if state.hasEastRoute == 1 && (state.crossing == 19 || state.crossing >= 42) {
                 begin(13, heavy: state.hero.heavy)
                 return
@@ -254,6 +258,7 @@ private final class PracticeSession: ObservableObject {
             case .island: ep_stage_start_island(stage.engine, heavy)
             case .candy: ep_stage_start_trade(stage.engine, heavy)
             case .west: ep_stage_start_west(stage.engine, heavy, farBank ? 1 : 0)
+            case .ramp: ep_stage_start_ramp(stage.engine, heavy)
             case .east: ep_stage_start_east(stage.engine, heavy)
             case .posts: ep_stage_start_posts(stage.engine, heavy)
             case .solo, .pair: return
@@ -386,6 +391,7 @@ private final class PracticeSession: ObservableObject {
                     state.hasNorth == 1 ? [0, 3, 4, 5, 6, 1, 2] :
                     (state.hasNext == 1 ? [0, 3, 4, 1, 2] : [0, 1, 2])
                 if state.hasWestRoute == 1, let i = order.firstIndex(of: 10) {
+                    if state.hasRamp == 1 { order.insert(14, at: i + 1) }
                     if state.hasEastRoute == 1 { order.insert(13, at: i + 1) }
                     order.insert(11, at: i)
                     if state.hasUpperRoute == 1 { order.insert(12, at: i + 1) }
@@ -476,6 +482,7 @@ private final class PracticeSession: ObservableObject {
             if inStage, events & UInt32(EP_SOUND_PICK) != 0, let stage = stage {
                 let current = ep_stage_state(stage.engine)
                 if current.picking == 3 { SessionLog.record("MAP002 · 막대사탕 획득") }
+                else if current.picking == 6 { SessionLog.record("MAP002 · 동쪽 디스크 열쇠 획득") }
                 else if current.crossing == 49 { SessionLog.record("MAP002 · 동쪽 발판 도착") }
                 else if current.picking == 4 { SessionLog.record("MAP002 · 특수 열쇠 획득") }
                 else if current.pickupNotice > 0, current.picking != 0 {
@@ -622,6 +629,9 @@ struct PracticeView: View {
                         if session.state.hasEastRoute == 1 {
                             choice(13, "MAP002 동쪽 길부터 시작", "arrow.up.right.circle.fill")
                         }
+                        if session.state.hasRamp == 1 {
+                            choice(14, "MAP002 컨베이어부터 시작", "arrow.up.forward.square.fill")
+                        }
                         choice(1, "혼자 연습", "person.fill")
                         choice(2, "둘이서 연습", "person.2.fill")
                         Text(session.notice.isEmpty ? padHint : session.notice)
@@ -745,6 +755,7 @@ struct PracticeView: View {
         if graphics == nil { return "기본 화면입니다. 홈에서 HD 자료를 연결할 수 있습니다." }
         if !session.ready { return "MAP000 HD 그래픽을 준비하고 있습니다." }
         if session.stage == nil { return "홈에서 HD 자료를 확인하세요." }
+        if session.state.hasRamp == 1 { return "HD 0.8.3 연결됨  ·  컨베이어와 경사로를 지나 디스크 열쇠를 얻을 수 있어요." }
         if session.state.hasEastRoute == 1 { return "HD 0.8.2 연결됨  ·  특수 열쇠를 보관하고 동쪽 발판까지 갈 수 있어요." }
         if session.state.hasUpperRoute == 1 { return "HD 0.8.1 연결됨  ·  윗길에서 사탕을 구해 아이에게 돌아갈 수 있어요." }
         if session.state.hasWestRoute == 1 { return "HD 0.8.0 연결됨  ·  첫 대화 후 서쪽 길과 무너지는 다리를 지나 사탕을 구할 수 있어요." }
@@ -867,7 +878,22 @@ struct PracticeView: View {
                 case 44, 45, 46: return "A를 한 번씩 눌러 동쪽 발판에 오르세요"
                 case 47: return "적과 높이를 맞춰 X로 세 마리 처치"
                 case 48: return hero.y > 1072 ? "↑ 오른쪽 위 금색 표시로 이동" : "→ 오른쪽 끝 금색 표시로 이동"
-                case 49: return "동쪽 발판 도착  ·  특수 열쇠 보관"
+                case 49: return session.state.hasRamp == 1 ? "A로 컨베이어에 올라가세요" : "동쪽 발판 도착  ·  특수 열쇠 보관"
+                case 50:
+                    if session.state.jumpWarning == 1 { return "지금 A로 콘덴서를 뛰어넘으세요!" }
+                    if session.state.routeJump == 1 { return "A를 꾹 눌러 기둥 계단을 올라가세요" }
+                    if hero.x >= 2028 && hero.y < 1024 { return "↓ 조금 내려와 오른쪽 기둥으로 가세요" }
+                    if hero.x >= 1980 { return "→ 오른쪽 기둥 아래로 이동" }
+                    if hero.x < 1690 { return "→ 달리기를 누른 채 경사로를 오르세요" }
+                    return "콘덴서가 다가오면 A로 뛰어넘으세요"
+                case 51...59: return "A를 계속 누르면 한 단씩 올라가요"
+                case 61:
+                    if hero.y > 904 { return "↑ 위쪽 디스크 열쇠에 다가가세요" }
+                    if hero.x > 1993 { return "← 파란 발판 앞으로 가세요" }
+                    if hero.x < 1937 { return "→ 파란 발판 앞으로 가세요" }
+                    return "A로 파란 발판에 올라가세요"
+                case 62: return session.state.picking == 6 ? "디스크 열쇠 줍는 중" : "X로 디스크 열쇠 줍기"
+                case 63: return "동쪽 디스크 열쇠 획득"
                 case 20:
                     if hero.x <= 780 { return "A로 왼쪽 발판에 오르세요" }
                     if hero.y >= 1296 { return "↑ 톱날 다리와 나란히 서세요" }
@@ -1093,6 +1119,7 @@ struct PracticeView: View {
     private var resultTitle: String {
         if !session.inStage { return "연습 완료  ·  5 / 5" }
         if session.state.complete < 0 { return "다시 도전해 보세요" }
+        if session.state.crossing == 63 { return "MAP002  ·  디스크 열쇠 획득" }
         if session.state.crossing == 49 { return "MAP002  ·  동쪽 발판 도착" }
         if session.state.crossing == 19 { return "MAP002  ·  특수 열쇠 획득" }
         if session.state.crossing == 11 { return "MAP002  ·  아이와 첫 대화 완료" }
@@ -1104,6 +1131,7 @@ struct PracticeView: View {
     }
 
     private var retryLabel: String {
+        if session.state.hasRamp == 1 && session.state.crossing >= 49 { return "컨베이어부터 재도전" }
         if session.state.hasEastRoute == 1 && (session.state.crossing == 19 || session.state.crossing >= 42) {
             return "동쪽 길부터 재도전"
         }

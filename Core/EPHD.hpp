@@ -136,7 +136,7 @@ struct Source {
         auto p=read(paths.art()+name+".png",32*1024*1024);
         auto [sw,sh]=dimensions(p);
         if(w) {
-            require(w==768 ? (sw==1536 && sh==2304) : w==1408 ? (sw==2816 && sh==1536) : w==2048 ? (sw==4096 && sh==1408) : w==640 ? (sw==1280 && sh==1600) : w==3584 ? (sw==7168 && sh==1600) : w==2688 ? (sw==5376 && sh==1600) : w==1920 ? (sw==3840 && sh==1600) : w==1280 ? (sw==2560 && sh==1600) : w==6400 ? (sw==12800 && sh==4800) : (sw==3840 && sh==2546),formatError);
+            require(w==1792 ? (sw==3584 && sh==3072) : w==768 ? (sw==1536 && sh==2304) : w==1408 ? (sw==2816 && sh==1536) : w==2048 ? (sw==4096 && sh==1408) : w==640 ? (sw==1280 && sh==1600) : w==3584 ? (sw==7168 && sh==1600) : w==2688 ? (sw==5376 && sh==1600) : w==1920 ? (sw==3840 && sh==1600) : w==1280 ? (sw==2560 && sh==1600) : w==6400 ? (sw==12800 && sh==4800) : (sw==3840 && sh==2546),formatError);
         } else if(crop.x) {
             require(sw==1920 && sh==1080 && crop.x<=sw && crop.y<=sh &&
                     crop.x>0 && crop.y>0 && crop.x%12==0 && crop.y%12==0,formatError);
@@ -329,6 +329,8 @@ struct Pack {
     Bank items,blades,kid,talk;
     std::array<Image,29> conveyor;
     bool island=false,trade=false;
+    Image ramp;
+    std::array<Image,16> rollers;
     Image candyMap,westStrip,westPost,upperStrip,eastStrip;
     bool westRoute=false;
     // The retail speech outlines have transparent interiors. Fill only the
@@ -365,6 +367,12 @@ struct Pack {
                     if(src.has(src.paths.art()+"stage-maps/MAP002-east.png")) {
                         src.remaining+=768*1152*4;
                         eastStrip=src.image("stage-maps/MAP002-east",768,1152);
+                        if(src.has(src.paths.art()+"stage-maps/MAP002-ramp.png")) {
+                            src.remaining+=1792*1536*4+1024*1024;
+                            ramp=src.image("stage-maps/MAP002-ramp",1792,1536);
+                            for(int i=0;i<16;++i)
+                                rollers[i]=src.image("objects/BACKST2/0"+std::to_string(204+i));
+                        }
                     }
                 }
             }
@@ -481,7 +489,8 @@ struct Pack {
         }
         for(int k=westRoute?14:saws?29:473;k<=(trade?1547:north?589:576);k++) {
             if(k==28)continue;
-            if(k>589 && (k<1377 || k>1404) && k!=1547)continue;
+            const bool disk=ramp.w && k>=1355 && k<=1366;
+            if(!disk && k>589 && (k<1377 || k>1404) && k!=1547)continue;
             if(k<473 && k>42 && k!=83 && (k<193 || k>222))continue;
             if(k==577)continue;
             if(k>555 && k<565)continue;
@@ -492,7 +501,7 @@ struct Pack {
             for(int j=0;j<n;++j) {
                 size_t at=30+1566*5+6*(start+j);
                 int id=word(data,at),x=int16_t(word(data,at+2)),y=int16_t(word(data,at+4));
-                bool valid=k==1547?id==176:k>=1377?(id>=575 && id<=581):k>=473?(id>=410 && id<=522):((id>=10 && id<=25) || (id>=82 && id<=87));
+                bool valid=disk?id==548+k-1355:k==1547?id==176:k>=1377?(id>=575 && id<=581):k>=473?(id>=410 && id<=522):((id>=10 && id<=25) || (id>=82 && id<=87));
                 require(valid && std::abs(x)<=128 && std::abs(y)<=128,formatError);
                 frame.push_back({id,x,y});
                 if(!items.images.count(id))

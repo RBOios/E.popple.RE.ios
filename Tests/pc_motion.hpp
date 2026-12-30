@@ -694,7 +694,43 @@ static void checkRoute(Game &game,const char *root) {
                                         step(31,EP_UP);step(360,EP_HIT);
                                         assert(v.crossing==48 && v.defeated==v.enemies && !v.complete);
                                         step(60,EP_UP);step(140,right);
-                                        assert(v.crossing==49 && v.complete==1 && v.specialKey && h.hp>0);
+                                        assert(v.crossing==49 && v.complete==!v.hasRamp && v.specialKey && h.hp>0);
+                                        if(v.hasRamp) {
+                                            int saved=h.hp;
+                                            step(10,0);step(32,EP_JUMP);
+                                            assert(v.crossing==50 && h.hp==saved && v.specialKey);
+                                            int before=h.x;
+                                            step(64,0);
+                                            assert(h.x>before && h.y>1016 && h.hp==saved);
+                                            const unsigned runRight=right|EP_TOUCH_RUN;
+                                            step(217,runRight);
+                                            assert(h.hp==saved-1 && v.specialKey);
+                                            // Retry and use a running jump to avoid the same roller.
+                                            ep_stage_start_ramp(&game,swap);checkStart();
+                                            assert(v.crossing==49 && v.routeJump && !v.eastDisk && v.specialKey);
+                                            step(19,0);step(40,EP_JUMP);step(56,0);
+                                            assert(game.control.ground==732 && h.hp==8);
+                                            step(45,runRight);
+                                            assert(v.jumpWarning && v.running);
+                                            step(1,runRight|EP_JUMP);step(171,runRight);step(18,0);
+                                            assert(v.crossing==50 && game.control.ground==886 && h.hp==8 && v.routeJump);
+                                            // A release pauses climbing on a safe step.
+                                            step(32,EP_JUMP);step(60,0);
+                                            assert(v.crossing==51 && game.control.ground==922);
+                                            step(288,EP_JUMP);
+                                            assert(v.crossing==61 && game.control.ground==1076 && !v.eastDisk);
+                                            assert(ep_stage_draw(&game,firstFrame.data(),int(firstFrame.size()),0));
+                                            step(12,0);step(91,EP_LEFT|EP_TOUCH_MOVE);
+                                            assert(v.routeJump && !v.pickupTarget);
+                                            step(36,EP_JUMP);
+                                            assert(v.crossing==62 && v.pickupTarget==6 && !v.complete);
+                                            assert(ep_stage_draw(&game,firstFrame.data(),int(firstFrame.size()),0));
+                                            step(14,EP_HIT);assert(!v.eastDisk && v.picking==6);
+                                            step(1,EP_HIT);assert(v.eastDisk && !v.complete);
+                                            step(25,EP_HIT);
+                                            assert(v.crossing==63 && v.specialKey && v.eastDisk && h.hp==8 && v.complete==1);
+                                            std::puts("MAP002 conveyor, roller damage, clean jump, stair pause and east disk OK");
+                                        }
                                         std::puts("MAP002 special key return, east road, four jumps and deck clear OK");
                                     }
                                     if(v.hasWestRoute) {

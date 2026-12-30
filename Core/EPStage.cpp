@@ -90,6 +90,26 @@ struct Game {
     NorthBattle battle;
     int door=0,passAge=0,keyAge=0,liftDir=1,spawnDelay=0;
     Point walkFrom{},mine{};
+    struct Roller {
+        int start,y,period,initial;
+        int age=0,x=0;
+        bool live=false;
+        void step() {
+            if(++age==period)age=0;
+            live=false;
+            if(age<25)return;
+            // Ramp acceleration in fixed-point units, capped on the flat.
+            int n=age-25,accel=std::min(n,80);
+            int travel=(initial*n+3*accel*(accel+1)+480*(n-accel))/256;
+            x=start-travel;
+            live=x>=1632;
+        }
+    };
+    std::array<Roller,3> rollers{};
+    void resetRollers() {
+        // Keep the retail periods but stagger the first wave for legibility.
+        rollers={{{1995,1008,300,96,105},{2010,1040,350,128,0},{2005,1019,250,96,185}}};
+    }
     int bladeClock=0,mineAge=0,blast=0;
     int conversationAge=0,rewardAge=0;
     static constexpr int lines[6]={8,18,27,35,45,60};
@@ -132,7 +152,7 @@ struct Game {
     } motion;
     bool level(int x,int y,int rise=16) const {
         const int z=detailed()?terrain(layout.width).support(x,y):floor.heightAt(x,y,layout);
-        return z>=250 && z<800 && std::abs(z-motion.ground)<=rise;
+        return z>=250 && (z<800 || view.crossing>=50) && std::abs(z-motion.ground)<=rise;
     }
     bool foeStep(const Unit &e,int x,int y) const {
         if(!pack) return true;
@@ -223,6 +243,7 @@ struct Game {
     void reset() {
         if(layout.third)swapEntry();
         if(layout.second)swapMap();
+        resetRollers();
         door=passAge=keyAge=spawnDelay=0;
         liftDir=1;bladeClock=mineAge=blast=0;mine={};
         camera={layout.view.x,layout.view.y,layout.back.x,layout.back.y};
@@ -332,8 +353,17 @@ struct Game {
         view.hasWestRoute=pack && pack->westRoute;
         view.hasUpperRoute=view.hasWestRoute && pack->upperStrip.w!=0;
         view.hasEastRoute=view.hasUpperRoute && pack->eastStrip.w!=0;
+        view.hasRamp=view.hasEastRoute && pack->ramp.w!=0;
         view.routeJump=view.hasUpperRoute && !control.airborne() && !view.picking &&
                        !view.hero.punch && !damageTimer && routeLanding().next!=0;
+        view.jumpWarning=0;
+        if(view.crossing==50 && !control.airborne() && !damageTimer) {
+            for(const auto &roller:rollers) {
+                int gap=roller.x-view.hero.x;
+                if(roller.live && gap>=32 && gap<=(control.running()?145:95) &&
+                   std::abs(roller.y-view.hero.y)<=11)view.jumpWarning=1;
+            }
+        }
         view.tradeAction=tradeAction();
         view.mapIndex=layout.third?2:int(layout.second);
         view.pickupTarget=pickupTarget();
@@ -347,6 +377,7 @@ struct Game {
         if(!view.hasFloor) return y;
         int z=detailed()?terrain(layout.width).height(x,y):floor.heightAt(x,y,layout);
         // MAP002's upper shelf is above the old 360-unit projection cap.
+        if(layout.third && view.crossing>=50)return y+floor.base-z;
         if(layout.third && view.hasUpperRoute && z>=672 && z<=837)return y+floor.base-z;
         return y+std::clamp(floor.base-z,-360,160);
     }
@@ -636,6 +667,15 @@ struct Game {
         view.specialKey=1;view.defeated=13;
         eastRoad();
     }
+    void startRamp(bool heavy) {
+        startIsland(heavy);
+        view.specialKey=1;view.enemies=view.defeated=17;
+        view.crossing=49;view.bridgeAge=45;
+        auto &h=view.hero;h.x=1592;h.y=1064;h.face=1;
+        control.ground=motion.ground=terrain(layout.width).support(h.x,h.y);
+        camera={1432,562,336,52};
+        sync();
+    }
     unsigned eastTick() {
         if(control.airborne())return 0;
         if((view.crossing==42 || view.crossing==47) && view.defeated==view.enemies) {
@@ -643,7 +683,8 @@ struct Game {
             return EP_SOUND_PICK;
         }
         if(view.crossing==48 && view.hero.x>=1584 && view.hero.y<=1072) {
-            view.crossing=49;view.complete=1;
+            control.interrupt(view.hero);
+            view.crossing=49;view.complete=!view.hasRamp;
             return EP_SOUND_PICK;
         }
         return 0;
@@ -652,6 +693,18 @@ struct Game {
     Landing routeLanding() const {
         auto &h=view.hero;
         switch(view.crossing) {
+        case 49: if(view.hasRamp)return {{1588,1016},732,50};break;
+        case 50: if(h.x>=2032 && h.y>=1024)return {{2120,1018},922,51};break;
+        case 51: return {{2096,1004},956,52};
+        case 52: return {{2092,984},973,53};
+        case 53: return {{2092,968},989,54};
+        case 54: return {{2092,950},1005,55};
+        case 55: return {{2092,936},1021,56};
+        case 56: return {{2092,922},1037,57};
+        case 57: return {{2092,908},1053,58};
+        case 58: return {{2092,890},1068,59};
+        case 59: return {{2056,884},1076,61};
+        case 61: if(std::abs(h.x-1965)<=28 && h.y<=904)return {{1965,854},1123,62};break;
         case 43: if(h.x>=1370 && h.y>=1108)return {{1430,1135},588,44};break;
         case 44: return {{1472,1135},605,45};
         case 45: return {{1514,1135},645,46};
@@ -676,8 +729,18 @@ struct Game {
         return {};
     }
     Landing destination{};
-    // Each press starts one assisted jump. Latch the target until landing
-    // so moving out of the activation area cannot cancel a descent.
+    void constrainRouteCamera() {
+        if(view.crossing>=50) {
+            // The disk is only 31 pixels below the top of the map. Leave
+            // space above the platform for the hero and the pickup animation.
+            camera.x=std::clamp(camera.x,1472,2048);
+            camera.y=std::clamp(camera.y,-94,568);
+        } else {
+            camera.x=std::clamp(camera.x,704,view.crossing>=42?1472:1088);
+            camera.y=std::clamp(camera.y,view.crossing>=42?448:288,1224);
+        }
+    }
+    // Latch the target until landing so leaving a trigger cannot cancel a jump.
     unsigned routeStep(unsigned edge) {
         auto &h=view.hero;
         unsigned ev=0;
@@ -731,8 +794,7 @@ struct Game {
         } else control.frame=view.tick%(h.heavy?29:61);
         camera.x+=std::clamp(h.x-160-camera.x,-5,5);
         camera.y+=std::clamp(heroY()-h.z-124-camera.y,-10,10);
-        camera.x=std::clamp(camera.x,704,view.crossing>=42?1472:1088);
-        camera.y=std::clamp(camera.y,view.crossing>=42?448:288,1224);
+        constrainRouteCamera();
         camera.backY=std::max(18,98-camera.y/12);
         sync();
         return ev;
@@ -823,6 +885,7 @@ struct Game {
     int pickupTarget() const {
         const auto &h=view.hero;
         if(!view.picking && !control.airborne() && h.hp && !h.z) {
+            if(view.crossing==62 && !view.eastDisk && control.ground==1123)return 6;
             if(view.crossing==22 && view.westEnergy && std::abs(h.x-689)<=29 &&
                std::abs(h.y-1264)<=21)return 5;
             if(view.crossing==12 && !view.candy && control.ground==837)return 3;
@@ -846,7 +909,7 @@ struct Game {
         if(!view.picking) {
             view.picking=target;pickupAge=0;pickupHeld=true;
             control.interrupt(h);
-            int dx=(target==5?689:target==4?1566:target==3?947:target==1?energySpot.x:mineSpot.x)-h.x;
+            int dx=(target==6?1965:target==5?689:target==4?1566:target==3?947:target==1?energySpot.x:mineSpot.x)-h.x;
             if(dx)h.face=sign(dx);
             view.pickupNotice=0;
         }
@@ -863,6 +926,8 @@ struct Game {
                 view.candy=1;view.crossing=13;
             } else if(view.picking==4) {
                 view.specialKey=1;
+            } else if(view.picking==6) {
+                view.eastDisk=1;
             } else {
                 view.mines=1;view.healed=-1;
             }
@@ -870,6 +935,7 @@ struct Game {
             event=EP_SOUND_PICK;
         }
         if(pickupAge>34) {
+            if(view.picking==6) {view.crossing=63;view.complete=1;}
             if(view.picking==4) {view.crossing=19;view.complete=!view.hasEastRoute;}
             view.picking=0;
         }
@@ -1136,7 +1202,11 @@ struct Game {
                 return EP_SOUND_PICK;
             }
         }
-        if(view.hasUpperRoute && (view.crossing==12 || view.crossing==13 ||
+        // Sequential pole jumps accept held A. The first jump and the
+        // jump onto the disk still require a new press.
+        if(view.crossing>=51 && view.crossing<=59 && (input&EP_JUMP))edge|=EP_JUMP;
+        if(view.hasUpperRoute && (view.crossing==49 || view.crossing==62 ||
+           (view.crossing>=51 && view.crossing<=59) || view.crossing==12 || view.crossing==13 ||
            view.crossing==41 || (view.crossing>=44 && view.crossing<=46) || (view.crossing>=31 && view.crossing<=33) ||
            (view.crossing>=37 && view.crossing<=39) ||
            (view.crossing>=30 && control.state==Control::Action::Vault) ||
@@ -1209,6 +1279,7 @@ struct Game {
         }
         // Keep the closest unengaged group in view until its encounter ends.
         int limit=layout.third?(view.crossing>=8?1640:view.crossing>=6?1240:view.crossing?755:390):view.north?1190:layout.second?(view.upper==3?1060:550):layout.width-20;
+        if(view.crossing>=50)limit=2152;
         for(size_t i=0;i<units.size();++i) {
             const auto &e=units[i];
             if(!foe(e.type) || !e.hp || e.diod.fall)continue;
@@ -1272,6 +1343,15 @@ struct Game {
                 motion.ground=control.ground;
             } else if(x<=limit && motion.air<0 && pass(x,h.y,h)) h.x=x;
         };
+        if(view.crossing==50) {
+            for(auto &roller:rollers) {
+                roller.step();
+                if(!roller.live || h.hurt || std::abs(roller.x-h.x)>23 ||
+                   std::abs(roller.y-h.y)>11)continue;
+                // Use local elevation for both actors on the slope.
+                if(h.z<26-std::abs(roller.x-h.x)/3)receiveHit(-1);
+            }
+        }
         view.phase=0;
         if(view.crossing>=6 && !h.hurt && control.ground+h.z<427) {
             for(auto &b:blades)if(b.live(bladeClock) && std::abs(h.x-b.x)<18 &&
@@ -1402,21 +1482,24 @@ struct Game {
                 ev|=EP_SOUND_PICK;
             }
         }
-        camera.follow(h.x,pack?heroY():project(h.x,h.y),layout.width,layout.height,layout.second);
+        if(view.crossing>=50) {
+            camera.x+=std::clamp(h.x-146-camera.x,-5,5);
+            camera.y+=std::clamp(heroY()-h.z-124-camera.y,-6,6);
+            camera.backY=std::max(18,98-camera.y/12);
+        } else camera.follow(h.x,pack?heroY():project(h.x,h.y),layout.width,layout.height,layout.second);
         if(pack && (h.x>=2600 || (layout.second && view.keyPhase==4))) {
             int target=std::clamp(heroY()-128,0,layout.height-SH);
             camera.y+=std::clamp(target-camera.y,-4,4);
             if(layout.second)camera.backY=std::max(18,98-camera.y/12);
         }
         if(layout.third) {
-            if(control.state==Control::Action::Vault || view.crossing>=6) {
+            if(view.crossing<50 && (control.state==Control::Action::Vault || view.crossing>=6)) {
                 int target=heroY()-h.z-124;
                 camera.y+=std::clamp(target-camera.y,-5,5);
                 camera.backY=std::max(18,98-camera.y/12);
             }
             if(view.hasUpperRoute && view.crossing>=30) {
-                camera.x=std::clamp(camera.x,704,view.crossing>=42?1472:1088);
-                camera.y=std::clamp(camera.y,view.crossing>=42?448:288,1224);
+                constrainRouteCamera();
             } else if(view.crossing>=20) {
                 camera.x=std::clamp(camera.x,384,1088);
                 camera.y=std::clamp(camera.y,672,1224);
@@ -1487,12 +1570,12 @@ struct HDView:PixelCanvas {
         }
     }
     // The face and arrows on the MAP002 belt use the first BACKST2 images.
-    void belt() {
-        auto draw=[&](int i,int x,int y) {blit(pack.conveyor[i],2*(x-cx),2*(y-cy));};
+    void belt(int ox=0,int oy=0) {
+        auto draw=[&](int i,int x,int y) {blit(pack.conveyor[i],2*(x+ox-cx),2*(y+oy-cy));};
         auto &h=g.view.hero;
         for(int side=0;side<2;++side) {
             int x=950+56*side,y=1100-2*side;
-            double angle=std::atan2(double(y-g.heroY()+h.z+25),double(h.x-x));
+            double angle=std::atan2(double(y+oy-g.heroY()+h.z+25),double(h.x-x-ox));
             int frame=(int(std::round(angle*7/3.14159265))+14)%14;
             draw(frame,x-5+int(std::cos(angle)*7),y-4-int(std::sin(angle)*5));
             int blink=(t+3*side)%168;
@@ -1579,6 +1662,10 @@ struct HDView:PixelCanvas {
         if((upper || g.view.crossing>=20) && cy<1024)
             blit(pack.westStrip,2*(384-cx),2*(672-cy));
         if(g.view.crossing>=42)blit(pack.eastStrip,2*(1408-cx),2*(448-cy));
+        if(g.view.hasRamp && g.view.crossing>=42) {
+            blit(pack.ramp,2*(1472-cx),-2*cy);
+            belt(598,-580);
+        }
         if(pack.linked() && !cover)drawGate();
         if(g.layout.second && !g.layout.third)entrance();
         if(!climbing && g.layout.third && pack.island && cx>620 && cx<1120)belt();
@@ -1653,6 +1740,21 @@ struct HDView:PixelCanvas {
                 }
             }
         }
+        // Draw each rolling capacitor on its own side of the player's lane.
+        auto rolling=[&](bool front) {
+            if(g.view.crossing!=50)return;
+            for(auto &r:g.rollers) {
+                if((r.y>h.y)!=front)continue;
+                if(r.age<25) {
+                    glint(2*(r.start-cx),2*(g.project(r.start,r.y)-cy-16),5+r.age%8,gold);
+                } else if(r.live) {
+                    int x=2*(r.x-cx),y=2*(g.project(r.x,r.y)-cy);
+                    blit(pack.rollers[14+r.age%2],x-40,y-32);
+                    blit(pack.rollers[(r.age-25)%14],x-50,y-50);
+                }
+            }
+        };
+        rolling(false);
         if(!g.view.passage && g.level(h.x,h.y,96))shadow(hx,2*(g.project(h.x,h.y)-cy)+8);
         if(!found && !g.layout.second && !g.view.passage) {
             int x=2*(goal.x-cx),y=2*(g.project(goal.x,goal.y)-cy);
@@ -1685,6 +1787,7 @@ struct HDView:PixelCanvas {
                 box(x-2,y-126,5,10,gold);box(x-2,y-114,5,4,gold);
             }
         }
+        rolling(true);
         if(g.view.passage) {
             if(cover)drawGate();
             int fade=(g.view.passage==2 || g.view.passage==4)?std::max(0,14-g.passAge):std::max(0,g.passAge-88);
@@ -1699,6 +1802,12 @@ struct HDView:PixelCanvas {
             if(y>H-8)y=H-10;
             oval(x,y,20,6,gold);oval(x,y,16,4,ink);
             glint(x,y-22-t/6%4,6,gold);
+        }
+        if(g.view.crossing>=50 && !g.view.eastDisk) {
+            int x=2*(1965-cx)+(g.view.crossing==62?56:0),y=2*(26-cy);
+            for(auto &p:pack.items.frames.at(1355+t/4%12))
+                blit(pack.items.images.at(p.id),x+2*p.x,y+2*p.y);
+            glint(x,y-54-t/6%4,6,gold);
         }
         if(g.view.crossing==48) {
             int x=2*(1592-cx),y=2*(1064+300-678-cy);
@@ -2044,7 +2153,7 @@ int ep_stage_attach_hd(void *handle,const char *root,EPStagePNG decode,char *err
                 map.slopes=g.layout.slopes;map.patterns=g.layout.patterns;
                 map.min={122,1339};map.max={130,1339};
                 map.view={0,1224};map.gate={102,1344};
-                map.width=pack->entry.w/2;map.height=1424;
+                map.width=pack->ramp.w?2368:pack->entry.w/2;map.height=1424;
                 auto &f=pack->entryFloor;
                 require(f.heightAt(122,1339,map)==300 && f.heightAt(334,1376,map)==343,
                         hd::formatError);
@@ -2081,6 +2190,11 @@ void ep_stage_start_next(void *handle) {
     g.reset();
     g.arrive();
     g.sync();
+}
+void ep_stage_start_ramp(void *handle,int heavy) {
+    if(!handle)return;
+    auto &g=*static_cast<ep::Game*>(handle);
+    if(g.view.hasRamp)g.startRamp(heavy!=0);
 }
 void ep_stage_start_east(void *handle,int heavy) {
     if(!handle)return;

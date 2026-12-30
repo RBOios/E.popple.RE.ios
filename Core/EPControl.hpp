@@ -68,6 +68,12 @@ struct Control {
                     if(px<906 || px>1142 || py<1040 || py>=1080 || z<691 || z>695)return false;
                 } else if(t.crossing==40) {
                     if(x/256<1152 || x/256>1216 || y/256<1088 || y/256>1139 || z!=572)return false;
+                } else if(t.crossing==50) {
+                    int px=x/256,py=y/256;
+                    if(px<1552 || px>2152 || py<1000 || py>1047 || z<732 || z>886)return false;
+                } else if(t.crossing==61) {
+                    int px=x/256,py=y/256;
+                    if(px<1880 || px>2056 || py<880 || py>=936 || z!=1076)return false;
                 } else if(t.crossing>=47) {
                     int px=x/256,py=y/256;
                     if(px<1384 || px>1604 || py<1050 || py>1108 || z<672 || z>678)return false;
@@ -118,9 +124,11 @@ struct Control {
                 }
             }
             // This preview still stops at pit edges and retries a missed jump.
-            if(air ? z>ground+h.z : std::abs(z-ground)>6)return false;
+            // The slope rises almost as fast as a running jump. Measure
+            // clearance above the local surface, keeping the jump arc intact.
+            if(air && t.crossing!=50 ? z>ground+h.z : std::abs(z-ground)>6)return false;
             h.x=x/256;h.y=y/256;rx=x%256;ry=y%256;
-            if(!air)ground=z;
+            if(!air || t.crossing==50)ground=z;
             return true;
         };
         if(take(fx,fy) || air || !vx || !vy)return;
@@ -130,6 +138,10 @@ struct Control {
 
     void belts(EPStagePlayer &h,const Terrain &t,const Camera &camera) {
         if(t.map.third && t.island && t.crossing>=6 && !airborne() && !h.punch) {
+            if(t.crossing==50 && ground==732) {
+                int lane=h.x-1561-(h.y-996);
+                if(lane>=-8 && lane<43)move(h,t,192,192);
+            }
             // ConveyerController(1018,1100,984,1254,407,5,1,965,1252,3).
             // Apply the same diagonal displacement as the animated arrows.
             int lane=h.x-965-(h.y-1252);
@@ -190,7 +202,8 @@ struct Control {
                 ++airStrike;
             } else if(age<int(hop.rise.size())) {
                 frame=longHop?(h.heavy?271:266)+age:extra.shortFrames[age];
-                h.z+=hop.rise[age];
+                int rise=hop.rise[age];
+                h.z+=rise+(t.crossing==50?rise/2:0);
                 if(age<5){++age;return;}
             } else {
                 if(fall>=24)return recover(h);
@@ -226,7 +239,7 @@ struct Control {
         int z=t.support(h.x,h.y);
         bool descending=run?(striking || age>(longHop?21:17)):age>20;
         bool validLanding=!t.islandPath() || (z>=407 && z<=411);
-        if(descending && validLanding && z>=ground+h.z && z>=250 && z<800) {
+        if(descending && validLanding && z>=ground+h.z && z>=250 && (z<800 || t.crossing==50 || t.crossing==61)) {
             land(h,z,run && !striking);
         } else if(t.upper && !run && !striking && age>=31 && age<(t.north==3?48:41) &&
                   z>=404 && z<ground && ground-z<=(t.north==3?75:48)) {
@@ -269,6 +282,7 @@ struct Control {
         }
         if(airborne()) {
             fly(h,t,m,(edge&(EP_LEFT|EP_RIGHT))?0:dx,(edge&(EP_UP|EP_DOWN))?0:dy,edge,events);
+            if(t.crossing==50 && !airborne())ground=t.support(h.x,h.y);
             return events;
         }
         if(state==Action::Slide) {
