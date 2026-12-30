@@ -136,7 +136,7 @@ struct Source {
         auto p=read(paths.art()+name+".png",32*1024*1024);
         auto [sw,sh]=dimensions(p);
         if(w) {
-            require(w==3584 ? (sw==7168 && sh==1600) : w==2688 ? (sw==5376 && sh==1600) : w==1920 ? (sw==3840 && sh==1600) : w==1280 ? (sw==2560 && sh==1600) : w==6400 ? (sw==12800 && sh==4800) : (sw==3840 && sh==2546),formatError);
+            require(w==640 ? (sw==1280 && sh==1600) : w==3584 ? (sw==7168 && sh==1600) : w==2688 ? (sw==5376 && sh==1600) : w==1920 ? (sw==3840 && sh==1600) : w==1280 ? (sw==2560 && sh==1600) : w==6400 ? (sw==12800 && sh==4800) : (sw==3840 && sh==2546),formatError);
         } else if(crop.x) {
             require(sw==1920 && sh==1080 && crop.x<=sw && crop.y<=sh &&
                     crop.x>0 && crop.y>0 && crop.x%12==0 && crop.y%12==0,formatError);
@@ -161,14 +161,14 @@ struct Bank {
     std::map<int,Frame> frames;
     std::map<int,Image> images;
 
-    static Frame parse(const Bytes &data,int index) {
+    static Frame parse(const Bytes &data,int index,unsigned maxParts=48) {
         require(data.size()>=30 && !std::memcmp(data.data(),"Frames of Sprite V1.2 ",22),formatError);
         auto count=dword(data,22),parts=dword(data,26);
         require(count<=4096 && parts<=65536 && unsigned(index)<count &&
                 data.size()==30+7*count+6*parts,formatError);
         size_t at=30+7*index;
         unsigned n=data[at],start=dword(data,at+1);
-        require(n && n<=48 && start<=parts && n<=parts-start,formatError);
+        require(n && n<=maxParts && start<=parts && n<=parts-start,formatError);
         Frame result;
         for(unsigned j=0;j<n;j++) {
             auto p=30+7*count+6*(start+j);
@@ -197,7 +197,8 @@ struct Bank {
             }
         }
         for(auto &entry:frames) {
-            entry.second=parse(data,entry.first+offset);
+            // TALK2X frame 115 layers 83 parts, including individual glyphs.
+            entry.second=parse(data,entry.first+offset,name=="TALK2X"?83:48);
             for(auto part:entry.second) {
                 if(images.count(part.id)) continue;
                 char label[16];
@@ -327,7 +328,8 @@ struct Pack {
     Layout otherLayout;
     Bank items,blades,kid,talk;
     std::array<Image,29> conveyor;
-    bool island=false;
+    bool island=false,trade=false;
+    Image candyMap;
     // The retail speech outlines have transparent interiors. Fill only the
     // area enclosed between the two edges of each scan line, once on load.
     static void darkenBubble(Image &image) {
@@ -347,8 +349,17 @@ struct Pack {
     void loadIsland(Source &src) {
         src.remaining+=896*800*4+2*1024*1024;
         entry=src.image("stage-maps/MAP002-island",3584,800);
+        trade=src.has(src.paths.art()+"stage-maps/MAP002-candy.png");
+        if(trade) {
+            src.remaining+=3*1024*1024;
+            candyMap=src.image("stage-maps/MAP002-candy",640,800);
+            kid.add(16,53);kid.add(55,72);
+            talk.add(65,71);talk.add(75,80);talk.add(85,92);
+            talk.add(95,115);talk.add(125,130);talk.add(135,152);
+        }
         kid.add(0,14);kid.add(74,89);kid.load(src,"KID2X");
         talk.add(0,8);talk.add(10,18);talk.add(20,35);talk.add(40,45);talk.add(50,60);talk.load(src,"TALK2X");
+        if(trade)for(int id:{96,97})darkenBubble(talk.images.at(id));
         for(int id:{95,98,100})darkenBubble(talk.images.at(id));
         for(int i=0;i<29;++i) {
             char label[32];
@@ -437,18 +448,19 @@ struct Pack {
             cast[5].load(src,"DIODX");
             loadThird(src);
         }
-        for(int k=saws?29:473;k<=(north?589:576);k++) {
+        for(int k=saws?29:473;k<=(trade?1547:north?589:576);k++) {
+            if(k>589 && (k<1377 || k>1404) && k!=1547)continue;
             if(k<473 && k>42 && k!=83 && (k<193 || k>222))continue;
             if(k==577)continue;
             if(k>555 && k<565)continue;
             auto &frame=items.frames[k];
             int n=data[30+5*k];
             unsigned start=dword(data,31+5*k);
-            require(n<=16 && start<=5823u-n && (k>=473 || n>0),formatError);
+            require(n<=16 && (k<=589 || n==1) && start<=5823u-n && (k>=473 || n>0),formatError);
             for(int j=0;j<n;++j) {
                 size_t at=30+1566*5+6*(start+j);
                 int id=word(data,at),x=int16_t(word(data,at+2)),y=int16_t(word(data,at+4));
-                bool valid=k>=473?(id>=410 && id<=522):((id>=10 && id<=25) || (id>=82 && id<=87));
+                bool valid=k==1547?id==176:k>=1377?(id>=575 && id<=581):k>=473?(id>=410 && id<=522):((id>=10 && id<=25) || (id>=82 && id<=87));
                 require(valid && std::abs(x)<=128 && std::abs(y)<=128,formatError);
                 frame.push_back({id,x,y});
                 if(!items.images.count(id))

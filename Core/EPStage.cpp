@@ -91,7 +91,7 @@ struct Game {
     int door=0,passAge=0,keyAge=0,liftDir=1,spawnDelay=0;
     Point walkFrom{},mine{};
     int bladeClock=0,mineAge=0,blast=0;
-    int conversationAge=0;
+    int conversationAge=0,rewardAge=0;
     static constexpr int lines[6]={8,18,27,35,45,60};
     int pickupAge=0;
     bool pickupHeld=false;
@@ -228,7 +228,7 @@ struct Game {
         camera={layout.view.x,layout.view.y,layout.back.x,layout.back.y};
         motion=MotionState{};
         control=Control{};
-        conversationAge=0;pickupAge=0;pickupHeld=false;
+        conversationAge=rewardAge=0;pickupAge=0;pickupHeld=false;
         held=0; vz=0; swing=0; damageTimer=0; view={};
         view.hero={layout.min.x,layout.min.y,0,1,0,0,0,8,0};
         view.gateX=layout.gate.x;view.gateY=layout.gate.y;
@@ -260,7 +260,7 @@ struct Game {
                 return {EP_GUIDE_CLIMB,{h.x,1284}};
             }
             if(view.crossing==6)return {EP_GUIDE_CROSS,{940,1270}};
-            if(view.hasIsland && view.crossing==8) {
+            if(view.hasIsland && (view.crossing==8 || view.crossing==14)) {
                 if(h.x>=1392)return {EP_GUIDE_EAST,{1503,1340}};
                 if(h.y<1296 || h.y>1311)
                     return {h.y<1296?EP_GUIDE_DOWN:EP_GUIDE_UP,{h.x,1304}};
@@ -328,6 +328,8 @@ struct Game {
         view.hasCrossing=pack && pack->crossing;
         view.hasSaws=pack && pack->saws;
         view.hasIsland=pack && pack->island;
+        view.hasTrade=pack && pack->trade;
+        view.tradeAction=tradeAction();
         view.mapIndex=layout.third?2:int(layout.second);
         view.pickupTarget=pickupTarget();
         view.guide=upperGuide().hint;
@@ -571,12 +573,65 @@ struct Game {
         control.ground=motion.ground=terrain(layout.width).support(1168,1304);
         sync();
     }
+    // The connecting rooms are not playable yet. Jump between checkpoints
+    // only on an explicit press, preserving the hero, HP and other items.
+    void candyCheckpoint(bool returning) {
+        auto &h=view.hero;
+        control=Control{};
+        h.x=returning?1168:947;h.y=returning?1304:1044;
+        h.walk=h.punch=h.z=0;h.face=1;
+        view.crossing=returning?14:12;
+        camera=returning?Camera{1008,1073,268,18}:Camera{787,500,212,55};
+        control.ground=motion.ground=terrain(layout.width).support(h.x,h.y);
+        pickupHeld=true;view.pickupNotice=0;
+        sync();
+    }
+    int tradeAction() const {
+        if(!view.hasTrade || control.airborne() || view.picking || view.complete)return 0;
+        auto &h=view.hero;
+        if(view.crossing==11 && h.x<=1232)return 1;
+        if(view.crossing==13 && view.candy)return 2;
+        if(view.crossing==14 && view.candy && h.x>=1392 && h.x<floor.cols*8 &&
+           h.y>=0 && h.y<floor.rows*8) {
+            // ItemSelectScreen uses KeyDisk 0x3d on warp attribute 8.
+            size_t cell=12+7*size_t(h.y/8*floor.cols+h.x/8);
+            if((floor.data[cell+6]>>2)==8)return 3;
+        }
+        return 0;
+    }
+    unsigned climbCandy(unsigned edge) {
+        // Two assisted jumps up the narrow posts beneath the lollipop.
+        auto &h=view.hero;
+        unsigned ev=0;
+        if(!control.airborne() && control.ground<837 && (edge&EP_JUMP)) {
+            control.launch={h.x,h.y};
+            control.enter(Control::Action::Vault);
+            ev=EP_SOUND_JUMP;
+        }
+        if(control.airborne()) {
+            int target=control.ground==691?1024:1010;
+            int z=terrain(layout.width).support(947,target);
+            control.frame=pack->moves[h.heavy].jump[control.age];
+            int n=++control.age;
+            h.y=control.launch.y+(target-control.launch.y)*n/32;
+            h.z=(z-control.ground)*n/32+n*(32-n)/6;
+            if(n==32) {control.land(h,z,false);motion.ground=z;}
+        } else control.frame=view.tick%(h.heavy?29:61);
+        camera.y+=std::clamp(heroY()-h.z-126-camera.y,-5,5);
+        camera.y=std::clamp(camera.y,300,500);
+        sync();
+        return ev;
+    }
     // ControlStage2Event1. The PC exits this first conversation without
     // awarding a key. The exchange is a separate, later event.
     unsigned conversation(unsigned edge) {
         auto &h=view.hero;
         unsigned ev=0;
-        if(view.crossing==9) {
+        bool exchange=view.crossing>=15;
+        if(view.crossing==17) {
+            control.frame=view.tick%(h.heavy?29:61);
+            if(++rewardAge>=143) {view.crossing=18;ev=EP_SOUND_PICK;}
+        } else if(view.crossing==9 || view.crossing==15) {
             auto approach=[](int &v,int target,int speed){
                 v+=std::clamp(target-v,-speed,speed);
             };
@@ -586,15 +641,17 @@ struct Game {
             approach(h.x,1503,2);approach(h.y,1340,1);
             control.frame=walking?(h.heavy?30:62)+view.tick%30:0;
             if(!walking && camera.x==1360 && camera.y==1056) {
-                view.crossing=10;view.dialogue=1;conversationAge=0;
+                view.crossing=exchange?16:10;view.dialogue=1;conversationAge=0;
                 ev=EP_STAGE_TALK;
             }
         } else {
             control.frame=view.tick%(h.heavy?29:61);
             conversationAge=std::min(144,conversationAge+1);
+            if(exchange && view.dialogue==6)rewardAge=std::min(143,rewardAge+1);
             if(conversationAge>=12 && (edge&(EP_HIT|EP_JUMP))) {
                 if(view.dialogue==6) {
-                    view.crossing=11;view.complete=1;view.dialogue=0;
+                    view.crossing=exchange?17:11;view.complete=!view.hasTrade;view.dialogue=0;
+                    pickupHeld=true;
                     ev=EP_SOUND_PICK;
                 } else {
                     ++view.dialogue;conversationAge=0;ev=EP_STAGE_TALK;
@@ -607,6 +664,11 @@ struct Game {
     int bubbleFrame() const {
         int i=view.dialogue-1;
         constexpr int starts[]={0,10,20,28,40,50};
+        if(view.crossing==16) {
+            constexpr int begin[]={65,75,85,95,125,135};
+            constexpr int end[]={71,80,92,115,130,152};
+            return std::min(end[i],begin[i]+conversationAge/2);
+        }
         int start=starts[i];
         return std::min(lines[i],start+conversationAge/2);
     }
@@ -622,6 +684,11 @@ struct Game {
     // Give touch controls a symmetric reach, and pick just the closest drop.
     int pickupTarget() const {
         const auto &h=view.hero;
+        if(!view.picking && !control.airborne() && h.hp && !h.z) {
+            if(view.crossing==12 && !view.candy && control.ground==837)return 3;
+            if(view.crossing==18 && !view.specialKey && std::abs(h.x-1566)<=29 &&
+               std::abs(h.y-1300)<=20)return 4;
+        }
         if(view.crossing!=5 || !view.hasSaws || !view.drops || view.picking ||
            !h.hp || h.z || damageTimer || control.airborne() || control.ground!=332)return 0;
         int best=0,distance=2000;
@@ -639,7 +706,7 @@ struct Game {
         if(!view.picking) {
             view.picking=target;pickupAge=0;pickupHeld=true;
             control.interrupt(h);
-            int dx=(target==1?energySpot:mineSpot).x-h.x;
+            int dx=(target==4?1566:target==3?947:target==1?energySpot.x:mineSpot.x)-h.x;
             if(dx)h.face=sign(dx);
             view.pickupNotice=0;
         }
@@ -647,17 +714,24 @@ struct Game {
         ++pickupAge;
         unsigned event=0;
         if(pickupAge==15) {
-            view.drops&=~view.picking;
+            if(view.picking<=2)view.drops&=~view.picking;
             if(view.picking==1) {
                 view.healed=std::min(4,8-h.hp);
                 h.hp+=view.healed;
+            } else if(view.picking==3) {
+                view.candy=1;view.crossing=13;
+            } else if(view.picking==4) {
+                view.specialKey=1;
             } else {
                 view.mines=1;view.healed=-1;
             }
             view.pickupNotice=72;
             event=EP_SOUND_PICK;
         }
-        if(pickupAge>34)view.picking=0;
+        if(pickupAge>34) {
+            if(view.picking==4) {view.crossing=19;view.complete=1;}
+            view.picking=0;
+        }
         sync();
         return event;
     }
@@ -790,7 +864,8 @@ struct Game {
         time=(time+1)%36000;
         unsigned ev=0, edge=input & ~held;
         held=input;
-        if(view.crossing==9 || view.crossing==10)return conversation(edge);
+        if(view.crossing==9 || view.crossing==10 ||
+           (view.crossing>=15 && view.crossing<=17))return conversation(edge);
         if(view.passage) {
             ev=passageTick();
             sync();
@@ -814,7 +889,17 @@ struct Game {
         if(view.picking)return pickupTick(view.picking);
         if((edge&EP_HIT) && !(edge&(EP_JUMP|EP_SWAP))) {
             if(int target=pickupTarget())return pickupTick(target);
+            if(int action=tradeAction()) {
+                if(action==3) {
+                    view.candy=0;view.crossing=15;
+                    control.interrupt(h);
+                    return conversation(0);
+                }
+                candyCheckpoint(action==2);
+                return EP_SOUND_PICK;
+            }
         }
+        if(view.crossing==12 || view.crossing==13)return climbCandy(edge);
         if((edge&EP_SWAP) && !damageTimer && (!detailed() || !control.airborne())) {
             control.interrupt(h);
             h.heavy^=1; h.punch=0; motion.chain=0;
@@ -869,7 +954,7 @@ struct Game {
             }
         }
         // Keep the closest unengaged group in view until its encounter ends.
-        int limit=layout.third?(view.crossing==8?1640:view.crossing>=6?1240:view.crossing?755:390):view.north?1190:layout.second?(view.upper==3?1060:550):layout.width-20;
+        int limit=layout.third?(view.crossing>=8?1640:view.crossing>=6?1240:view.crossing?755:390):view.north?1190:layout.second?(view.upper==3?1060:550):layout.width-20;
         for(size_t i=0;i<units.size();++i) {
             const auto &e=units[i];
             if(!foe(e.type) || !e.hp || e.diod.fall)continue;
@@ -1164,11 +1249,19 @@ struct HDView:PixelCanvas {
     void islandEvent() {
         int x=2*(1570-cx),y=2*(1180-cy);
         shadow(x,y+3);
-        int frame=g.view.dialogue>=3?74+t/4%16:t/4%15;
+        const int phase=g.view.crossing,page=g.view.dialogue;
+        int frame=page>=3 || phase>=11?74+t/4%16:t/4%15;
+        if(phase>=18 || (phase==16 && page>=4))frame=55+t/4%18;
+        if(phase==17 || (phase==16 && page==6))frame=16+g.rewardAge/4;
         for(auto &p:pack.kid.frames.at(frame))
             blit(pack.kid.images.at(p.id),x+2*p.x,y+2*p.y);
-        if(g.view.crossing!=10)return;
-        bool player=g.view.dialogue==3 || g.view.dialogue==5;
+        if(phase==18 && !g.view.specialKey) {
+            for(auto &p:pack.items.frames.at(1547))
+                blit(pack.items.images.at(p.id),2*(1566+p.x-cx),2*(1204+p.y-cy));
+            glint(2*(1566-cx),2*(1178-cy)-t/6%4,6,gold);
+        }
+        if(phase!=10 && phase!=16)return;
+        bool player=phase==16?page==2:page==3 || page==5;
         // Keep the PC bubble and all of its glyphs together above the actors.
         int bx=player?304:210,by=player?212:248;
         for(auto &p:pack.talk.frames.at(g.bubbleFrame()))
@@ -1216,18 +1309,20 @@ struct HDView:PixelCanvas {
     void draw() {
         std::memset(pixels,255,W*H*4);
         blit(g.layout.third?pack.entrySky:pack.sky,-2*g.camera.backX,-2*g.camera.backY);
-        if(g.layout.third)blit(pack.entry,-2*cx,2*(1024-cy));
+        bool climbing=g.view.crossing==12 || g.view.crossing==13;
+        if(climbing)blit(pack.candyMap,0,2*(300-cy));
+        else if(g.layout.third)blit(pack.entry,-2*cx,2*(1024-cy));
         else blit(pack.map,-2*cx,-2*cy);
         bool cover=g.view.passage && g.view.hero.y<g.view.gateY;
         if(pack.linked() && !cover)drawGate();
         if(g.layout.second && !g.layout.third)entrance();
-        if(g.layout.third && pack.island && cx>620 && cx<1120)belt();
+        if(!climbing && g.layout.third && pack.island && cx>620 && cx<1120)belt();
         if(g.layout.third && g.view.hasSaws) {
             auto sprite=[&](const hd::Bank &bank,int frame,int x,int y) {
                 for(auto &p:bank.frames.at(frame))
                     blit(bank.images.at(p.id),2*(x+p.x-cx),2*(y+p.y-cy));
             };
-            if(g.view.pickupTarget) {
+            if(g.view.pickupTarget==1 || g.view.pickupTarget==2) {
                 auto p=g.view.pickupTarget==1?Game::energySpot:Game::mineSpot;
                 int x=2*(p.x-cx),y=2*(p.y-32-cy);
                 oval(x,y,23,7,gold);oval(x,y,20,5,ink);
@@ -1314,7 +1409,21 @@ struct HDView:PixelCanvas {
             return;
         }
         if(g.layout.third && pack.island && cx>1200)islandEvent();
-        if(g.view.crossing>=9 || g.view.pickupTarget || g.view.picking)return;
+        if(g.view.crossing==12 && !g.view.candy) {
+            // Shift the visible pickup to the hand when the hero covers it.
+            int x=2*(947-cx)+(g.control.ground==837?49:0);
+            int y=2*(473-cy)-(g.control.ground==837?25:0);
+            for(auto &p:pack.items.frames.at(1377+t/3%28))
+                blit(pack.items.images.at(p.id),x+2*p.x,y+2*p.y);
+            glint(x,y-54-t/6%4,5,gold);
+        }
+        if(g.view.candy || (g.view.crossing==16 && g.view.dialogue<=3)) {
+            int x=g.view.candy?38:2*(g.view.hero.x-cx)+66;
+            int y=g.view.candy?55:2*(g.heroY()-cy)-55;
+            for(auto &p:pack.items.frames.at(1377+t/3%28))
+                blit(pack.items.images.at(p.id),x+2*p.x,y+2*p.y);
+        }
+        if((g.view.crossing>=9 && g.view.crossing!=14) || g.view.tradeAction || g.view.pickupTarget || g.view.picking)return;
         if((g.view.north==1 || g.view.crossing==4) && !found)return;
         if(g.layout.second && !found) {
             if(g.spawnDelay)goal={246,1138};
@@ -1672,6 +1781,13 @@ void ep_stage_start_next(void *handle) {
     g.reset();
     g.arrive();
     g.sync();
+}
+void ep_stage_start_trade(void *handle,int heavy) {
+    if(!handle)return;
+    auto &g=*static_cast<ep::Game*>(handle);
+    if(!g.view.hasTrade)return;
+    g.startIsland(heavy!=0);
+    g.candyCheckpoint(false);
 }
 void ep_stage_start_island(void *handle,int heavy) {
     if(!handle)return;

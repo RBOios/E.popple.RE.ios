@@ -546,7 +546,54 @@ static void checkRoute(Game &game,const char *root) {
                                     assert(game.pack->talk.frames.count(game.bubbleFrame()));
                                     step(40,page%2?EP_HIT:EP_JUMP);
                                 }
-                                assert(v.complete==1 && v.crossing==11 && !v.dialogue && !h.punch);
+                                assert(v.complete==!v.hasTrade && v.crossing==11 && !v.dialogue && !h.punch);
+                                if(v.hasTrade) {
+                                    const int hpBefore=h.hp;
+                                    step(12,0);
+                                    for(int n=0;n<100 && h.y>1304;n++)step(1,EP_UP);
+                                    step(130,EP_LEFT|EP_TOUCH_MOVE);
+                                    assert(h.x>=1392 && h.x<1420);
+                                    for(int i=0;i<2;++i) {
+                                        step(1,EP_LEFT|EP_JUMP|EP_TOUCH_MOVE);
+                                        step(100,EP_LEFT|EP_TOUCH_MOVE);
+                                    }
+                                    assert(v.tradeAction==1 && !v.candy && !v.complete);
+                                    step(45,EP_HIT);
+                                    assert(v.crossing==12 && game.control.ground==691 && !v.candy);
+                                    step(1,0);
+                                    for(int z:{763,837}) {
+                                        step(48,EP_JUMP);
+                                        assert(!h.z && game.control.ground==z);
+                                        step(1,0);
+                                    }
+                                    assert(v.pickupTarget==3);
+                                    step(55,EP_HIT);
+                                    assert(v.candy && v.crossing==13 && !h.punch && v.tradeAction==2);
+                                    step(1,0);step(16,EP_HIT);
+                                    assert(v.crossing==14 && h.x==1168 && !h.punch);
+                                    step(105,right);
+                                    step(1,right|EP_JUMP);step(98,right);
+                                    step(1,right|EP_JUMP);step(96,right);
+                                    assert(v.tradeAction==3 && !v.specialKey && v.candy);
+                                    step(145,EP_HIT);
+                                    for(int page=1;page<=6;++page) {
+                                        step(48,0);
+                                        assert(v.crossing==16 && v.dialogue==page && !v.candy);
+                                        assert(game.pack->talk.frames.count(game.bubbleFrame()));
+                                        step(30,EP_HIT);
+                                    }
+                                    step(155,EP_HIT);
+                                    assert(v.crossing==18 && !v.specialKey && !v.complete && !v.pickupTarget);
+                                    step(37,EP_UP);
+                                    for(int n=0;n<80 && !v.pickupTarget;++n)step(1,right);
+                                    assert(v.pickupTarget==4);
+                                    step(38,EP_HIT);
+                                    assert(v.specialKey && v.complete==1 && v.crossing==19);
+                                    assert(h.hp==hpBefore && h.heavy==swap);
+                                    ep_stage_start_trade(&game,swap);
+                                    assert(v.crossing==12 && !v.specialKey && !v.candy && !v.complete);
+                                    std::puts("MAP002 candy, delivery and special key OK");
+                                }
                             }
                             std::puts("MAP002 island gaps, recovery, retry, dialogue and held keys OK");
                         }
