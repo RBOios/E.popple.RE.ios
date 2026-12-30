@@ -136,7 +136,7 @@ struct Source {
         auto p=read(paths.art()+name+".png",32*1024*1024);
         auto [sw,sh]=dimensions(p);
         if(w) {
-            require(w==640 ? (sw==1280 && sh==1600) : w==3584 ? (sw==7168 && sh==1600) : w==2688 ? (sw==5376 && sh==1600) : w==1920 ? (sw==3840 && sh==1600) : w==1280 ? (sw==2560 && sh==1600) : w==6400 ? (sw==12800 && sh==4800) : (sw==3840 && sh==2546),formatError);
+            require(w==2048 ? (sw==4096 && sh==1408) : w==640 ? (sw==1280 && sh==1600) : w==3584 ? (sw==7168 && sh==1600) : w==2688 ? (sw==5376 && sh==1600) : w==1920 ? (sw==3840 && sh==1600) : w==1280 ? (sw==2560 && sh==1600) : w==6400 ? (sw==12800 && sh==4800) : (sw==3840 && sh==2546),formatError);
         } else if(crop.x) {
             require(sw==1920 && sh==1080 && crop.x<=sw && crop.y<=sh &&
                     crop.x>0 && crop.y>0 && crop.x%12==0 && crop.y%12==0,formatError);
@@ -329,7 +329,8 @@ struct Pack {
     Bank items,blades,kid,talk;
     std::array<Image,29> conveyor;
     bool island=false,trade=false;
-    Image candyMap;
+    Image candyMap,westStrip,westPost;
+    bool westRoute=false;
     // The retail speech outlines have transparent interiors. Fill only the
     // area enclosed between the two edges of each scan line, once on load.
     static void darkenBubble(Image &image) {
@@ -353,6 +354,12 @@ struct Pack {
         if(trade) {
             src.remaining+=3*1024*1024;
             candyMap=src.image("stage-maps/MAP002-candy",640,800);
+            westRoute=src.has(src.paths.art()+"stage-maps/MAP002-west.png");
+            if(westRoute) {
+                src.remaining+=2048*704*4+1024*1024;
+                westStrip=src.image("stage-maps/MAP002-west",2048,704);
+                westPost=src.image("objects/BACKST2/0173",0,0);
+            }
             kid.add(16,53);kid.add(55,72);
             talk.add(65,71);talk.add(75,80);talk.add(85,92);
             talk.add(95,115);talk.add(125,130);talk.add(135,152);
@@ -372,6 +379,22 @@ struct Pack {
         auto bytes=src.read(src.paths.raw()+"da3/BACKST2.NFS",28738);
         require(bytes.size()==28738 && !std::memcmp(bytes.data(),"Frames of Sprite V1.2 ",22)
                 && dword(bytes,22)==2660 && dword(bytes,26)==2568,formatError);
+        if(westRoute) {
+            // ControlStage2Event5 uses BACKST2 frames 2654..2659.
+            for(int frame=2654;frame<=2659;++frame) {
+                auto n=bytes[30+frame*5];
+                unsigned start=dword(bytes,31+frame*5);
+                require(n>=1 && n<=4 && start<=2568u-n,formatError);
+                for(unsigned j=0;j<n;++j) {
+                    size_t at=30+2660*5+6*(start+j);
+                    int id=word(bytes,at),x=int16_t(word(bytes,at+2)),y=int16_t(word(bytes,at+4));
+                    require(id>=159 && id<=172 && std::abs(x)<=64 && std::abs(y)<=100,formatError);
+                    blades.frames[frame].push_back({id,x,y});
+                    if(!blades.images.count(id))
+                        blades.images.emplace(id,src.image("objects/BACKST2/0"+std::to_string(id)));
+                }
+            }
+        }
         for(int frame=2606;frame<=2628;frame++) {
             int n=bytes[30+frame*5];
             unsigned start=dword(bytes,31+frame*5);
@@ -448,7 +471,8 @@ struct Pack {
             cast[5].load(src,"DIODX");
             loadThird(src);
         }
-        for(int k=saws?29:473;k<=(trade?1547:north?589:576);k++) {
+        for(int k=westRoute?14:saws?29:473;k<=(trade?1547:north?589:576);k++) {
+            if(k==28)continue;
             if(k>589 && (k<1377 || k>1404) && k!=1547)continue;
             if(k<473 && k>42 && k!=83 && (k<193 || k>222))continue;
             if(k==577)continue;

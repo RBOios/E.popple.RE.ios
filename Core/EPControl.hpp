@@ -33,6 +33,8 @@ struct Control {
         bool island=false;
         bool islandPath() const {return crossing==8 || crossing==11 || crossing==14 || crossing==18;}
         int height(int x,int y) const {
+            // The intact bridge covers a diagonal void on FLOOR2.
+            if(map.third && crossing==28 && x>=1032 && x<1152 && y==1116)return 572;
             if(map.second)return floor.heightAt(x,y,map);
             // MAP000 ControlEvent1 closes the approach at row 136. Its
             // sequel clears that row and installs the two rows of steps.
@@ -56,7 +58,14 @@ struct Control {
             int z=t.support(x/256,y/256);
             if(t.map.third) {
                 // Only allow a gap crossing in flight after clearing the first bank.
-                if(t.islandPath()) {
+                if(t.crossing==21 || t.crossing==22) {
+                    int px=x/256,py=y/256;
+                    if(px<540 || px>711 || py<1240 || py>=1288 || z!=452)return false;
+                } else if(t.crossing==28) {
+                    if(x/256<990 || x/256>1208 || y/256!=1116 || z!=572)return false;
+                } else if(t.crossing>=29) {
+                    if(x/256<1152 || x/256>1240 || y/256<1080 || y/256>1127 || z!=572)return false;
+                } else if(t.islandPath()) {
                     // Two gaps flank the small capacitor platform. Only a jump
                     // may cross the void. fly() recovers to the takeoff point.
                     int px=x/256,py=y/256;
@@ -65,6 +74,7 @@ struct Control {
                     if(!air && (z<407 || z>411))return false;
                     if(air && z<407 && (px<1224 || px>1440))return false;
                 } else if(t.crossing>=6) {
+                    if(t.crossing==20 && x/256>1240)return false;
                     if(x/256<734 || y/256<1248 || y/256>=1344 || z<407 || z>411)return false;
                 } else if(y/256<(t.crossing==5?1328:1352) || y/256>=1398)return false;
                 if(t.crossing>=3 && x/256<512)return false;

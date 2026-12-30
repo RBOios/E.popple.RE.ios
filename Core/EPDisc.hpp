@@ -38,13 +38,16 @@ struct DiscMotion {
     bool move(int &x,int &y,int vx,int vy,const Floor &floor,const Layout &map) {
         int fx=x*256+rx+vx,fy=y*256+ry+vy;
         int nx=fx/256,ny=fy/256;
-        if(map.third && (nx<905 || nx>1240 || ny<1248 || ny>=1344))return false;
+        if(map.third && x<734) {
+            if(nx<540 || nx>704 || ny<1224 || ny>=1288)return false;
+        } else if(map.third && (nx<905 || nx>1240 || ny<1248 || ny>=1344))return false;
         if(nx<map.view.x+8 || nx>=map.width-8 || ny<0 || ny>map.height-10)return false;
         const int z=height(floor,map,x,y);
         for(int dx:{-6,0,6}) {
             int next=floor.heightAt(nx+dx,ny,map);
             // The first Disc1 starts on a 36-unit screw cap. Allow it to
             // descend onto the walkway without letting it enter the pit.
+            if(map.third && z==490 && next==452)continue;
             if(map.third && z==443 && next==407)continue;
             if(std::abs(next-z)>6)return false;
         }
@@ -57,6 +60,11 @@ struct DiscMotion {
               const hd::Bank &art,const EPStagePlayer &hero,int heroGround) {
         const int dx=hero.x-x,dy=hero.y-y;
         const int tick=clock++;
+        if(map.third && x<734 && height(floor,map,x,y)==490 && state!=State::Recoil) {
+            frame=tick%38;face=dx<0?-1:1;
+            if(tick>=36)move(x,y,0,3*speedY,floor,map);
+            return false;
+        }
         if(map.third && y<1264 && height(floor,map,x,y)==443 && heroGround<=411 &&
            tick>=60 && state!=State::Recoil) {
             frame=tick%38;

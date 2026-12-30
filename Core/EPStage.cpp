@@ -110,7 +110,7 @@ struct Game {
         return pack && pack->stageEnemies && (k==Kind::Trans || k==Kind::Stander || k==Kind::Tracer);
     }
     int guardBank(const Unit &e) const {
-        if(layout.third)return e.type==Kind::Tracer?6:7;
+        if(layout.third && e.type!=Kind::Stander)return e.type==Kind::Tracer?6:7;
         return e.type==Kind::Stander?4:3;
     }
     Control::Terrain terrain(int limit) const {
@@ -329,6 +329,7 @@ struct Game {
         view.hasSaws=pack && pack->saws;
         view.hasIsland=pack && pack->island;
         view.hasTrade=pack && pack->trade;
+        view.hasWestRoute=pack && pack->westRoute;
         view.tradeAction=tradeAction();
         view.mapIndex=layout.third?2:int(layout.second);
         view.pickupTarget=pickupTarget();
@@ -581,6 +582,7 @@ struct Game {
         h.x=returning?1168:947;h.y=returning?1304:1044;
         h.walk=h.punch=h.z=0;h.face=1;
         view.crossing=returning?14:12;
+        view.westEnergy=view.bridgeAge=0;units.clear();
         camera=returning?Camera{1008,1073,268,18}:Camera{787,500,212,55};
         control.ground=motion.ground=terrain(layout.width).support(h.x,h.y);
         pickupHeld=true;view.pickupNotice=0;
@@ -589,7 +591,7 @@ struct Game {
     int tradeAction() const {
         if(!view.hasTrade || control.airborne() || view.picking || view.complete)return 0;
         auto &h=view.hero;
-        if(view.crossing==11 && h.x<=1232)return 1;
+        if((view.crossing==11 && !view.hasWestRoute && h.x<=1232) || view.crossing==30)return 1;
         if(view.crossing==13 && view.candy)return 2;
         if(view.crossing==14 && view.candy && h.x>=1392 && h.x<floor.cols*8 &&
            h.y>=0 && h.y<floor.rows*8) {
@@ -685,6 +687,8 @@ struct Game {
     int pickupTarget() const {
         const auto &h=view.hero;
         if(!view.picking && !control.airborne() && h.hp && !h.z) {
+            if(view.crossing==22 && view.westEnergy && std::abs(h.x-689)<=29 &&
+               std::abs(h.y-1264)<=21)return 5;
             if(view.crossing==12 && !view.candy && control.ground==837)return 3;
             if(view.crossing==18 && !view.specialKey && std::abs(h.x-1566)<=29 &&
                std::abs(h.y-1300)<=20)return 4;
@@ -706,7 +710,7 @@ struct Game {
         if(!view.picking) {
             view.picking=target;pickupAge=0;pickupHeld=true;
             control.interrupt(h);
-            int dx=(target==4?1566:target==3?947:target==1?energySpot.x:mineSpot.x)-h.x;
+            int dx=(target==5?689:target==4?1566:target==3?947:target==1?energySpot.x:mineSpot.x)-h.x;
             if(dx)h.face=sign(dx);
             view.pickupNotice=0;
         }
@@ -715,8 +719,9 @@ struct Game {
         unsigned event=0;
         if(pickupAge==15) {
             if(view.picking<=2)view.drops&=~view.picking;
-            if(view.picking==1) {
-                view.healed=std::min(4,8-h.hp);
+            if(view.picking==1 || view.picking==5) {
+                if(view.picking==5)view.westEnergy=0;
+                view.healed=std::min(view.picking==5?2:4,8-h.hp);
                 h.hp+=view.healed;
             } else if(view.picking==3) {
                 view.candy=1;view.crossing=13;
@@ -735,9 +740,99 @@ struct Game {
         sync();
         return event;
     }
+    void resetBridge() {
+        auto &h=view.hero;
+        view.crossing=28;view.bridgeAge=0;
+        h.x=998;h.y=1116;h.z=h.punch=h.walk=0;h.face=1;
+        control=Control{};
+        control.ground=motion.ground=572;
+        camera={862,720,231,38};
+    }
+    void startWest(bool heavy,bool atBridge) {
+        startIsland(heavy);
+        view.crossing=20;view.hero.face=-1;
+        if(atBridge) {
+            view.defeated=view.enemies=10;
+            resetBridge();
+        }
+        sync();
+    }
+    static constexpr Point westSteps[]={{666,1276},{708,1205},{751,1116},
+                                        {843,1116},{931,1116},{958,1116},{998,1116}};
+    // A fresh A press commits to one landing, including the narrow post at
+    // (843,1116). Sample the destination on FLOOR2 before leaving the ledge.
+    unsigned westJump(unsigned edge) {
+        auto &h=view.hero;
+        int phase=view.crossing;
+        Point goal=westSteps[phase==20?0:phase-21];
+        int z=terrain(layout.width).support(goal.x,goal.y);
+        unsigned ev=0;
+        if(!control.airborne() && (edge&EP_JUMP) && z>=452 && z<=572) {
+            control.interrupt(h);control.launch={h.x,h.y};
+            control.enter(Control::Action::Vault);control.rx=control.ry=0;
+            h.face=phase==20?-1:1;
+            ev=EP_SOUND_JUMP;
+        }
+        if(control.airborne()) {
+            control.frame=pack->moves[h.heavy].jump[control.age];
+            int n=++control.age;
+            h.x=control.launch.x+(goal.x-control.launch.x)*n/32;
+            h.y=control.launch.y+(goal.y-control.launch.y)*n/32;
+            h.z=(z-control.ground)*n/32+n*(32-n)/6;
+            if(n==32) {
+                control.land(h,z,false);motion.ground=z;
+                ++view.crossing;
+                if(phase==20) {
+                    units.clear();view.enemies=10;view.westEnergy=1;
+                    addDisc({577,1230},80,40);addDisc({638,1265},60,30);
+                    ev|=EP_STAGE_AMBUSH;
+                }
+                if(phase==22)view.westEnergy=0;
+            }
+        } else control.frame=view.tick%(h.heavy?29:61);
+        camera.x+=std::clamp(h.x-(phase==20?186:136)-camera.x,-6,6);
+        camera.y+=std::clamp(heroY()-h.z-124-camera.y,-6,6);
+        camera.backY=std::max(18,98-camera.y/12);
+        sync();
+        return ev;
+    }
+    unsigned westTick() {
+        auto &h=view.hero;
+        if(view.crossing==21 && view.defeated==10 && !control.airborne()) {
+            view.crossing=22;control.interrupt(h);units.clear();
+            pickupHeld=true;
+            return EP_STAGE_LOOT;
+        }
+        // ControlStage2Event5 opens after 33 ticks. Give the player the
+        // stair checkpoint on a miss instead of replaying the entire route.
+        if(view.crossing==28) {
+            if(!view.bridgeAge && h.x>=1072 && !control.airborne())view.bridgeAge=1;
+            else if(view.bridgeAge && view.bridgeAge<80)++view.bridgeAge;
+            if(h.x>=1152 && !control.airborne()) {
+                if(!view.bridgeAge)view.bridgeAge=1;
+                view.crossing=29;view.enemies=11;
+                units.push_back({Kind::Stander,1216,1094,6,6});
+                auto &guard=units.back().guard;
+                guard.configure(Kind::Stander,1216);
+                guard.speedX=90;guard.speedY=34;
+                return EP_STAGE_AMBUSH;
+            }
+            if(view.bridgeAge>=34 && !control.airborne()) {
+                control.interrupt(h);h.z=-5*(view.bridgeAge-33);
+                return EP_STAGE_BREAK;
+            }
+        } else if(view.crossing>=29 && view.bridgeAge && view.bridgeAge<45)++view.bridgeAge;
+        if(view.crossing==29 && view.defeated==11 && !control.airborne()) {
+            view.crossing=30;control.interrupt(h);units.clear();pickupHeld=true;
+            return EP_SOUND_PICK;
+        }
+        return 0;
+    }
     unsigned rewardsTick() {
         auto &h=view.hero;
         unsigned ev=0;
+        if(view.crossing==11 && view.hasWestRoute && !control.airborne() && h.x<=1232)view.crossing=20;
+        if(view.crossing>=20)return westTick();
         if(view.crossing==5 && !control.airborne()) {
             if(control.ground==407) {
                 view.crossing=6;view.drops=0;bladeClock=110; // Middle blade visible on approach.
@@ -900,6 +995,12 @@ struct Game {
             }
         }
         if(view.crossing==12 || view.crossing==13)return climbCandy(edge);
+        if(view.crossing==28 && h.z<0 && !control.airborne()) {
+            if(++view.bridgeAge>=60)resetBridge();
+            else h.z-=6;
+            sync();
+            return 0;
+        }
         if((edge&EP_SWAP) && !damageTimer && (!detailed() || !control.airborne())) {
             control.interrupt(h);
             h.heavy^=1; h.punch=0; motion.chain=0;
@@ -907,6 +1008,12 @@ struct Game {
         }
         int dx=!!(input&EP_RIGHT)-!!(input&EP_LEFT);
         int dy=!!(input&EP_DOWN)-!!(input&EP_UP);
+        if(view.crossing==28)dy=0;
+        if((view.crossing>=23 && view.crossing<=27) ||
+           ((view.crossing==20 || view.crossing==22) &&
+            (control.state==Control::Action::Vault ||
+             (!control.airborne() && !damageTimer && (edge&EP_JUMP) &&
+              (view.crossing==20?h.x<=780:h.x>=642)))))return ev|westJump(edge);
         if(damageTimer) dx=dy=0;
         if(view.crossing>=6)bladeClock=(bladeClock+1)%(280*221);
         if(blast)--blast;
@@ -1160,7 +1267,10 @@ struct Game {
                 camera.y+=std::clamp(target-camera.y,-5,5);
                 camera.backY=std::max(18,98-camera.y/12);
             }
-            camera.y=std::clamp(camera.y,1024,1224);
+            if(view.crossing>=20) {
+                camera.x=std::clamp(camera.x,384,1088);
+                camera.y=std::clamp(camera.y,672,1224);
+            } else camera.y=std::clamp(camera.y,1024,1224);
             if(view.crossing)ev|=crossingTick();
             else if(h.hp && !control.airborne() && control.ground>=343 && h.x>=334) {
                 view.complete=1;ev|=EP_SOUND_PICK;
@@ -1314,6 +1424,8 @@ struct HDView:PixelCanvas {
         else if(g.layout.third)blit(pack.entry,-2*cx,2*(1024-cy));
         else blit(pack.map,-2*cx,-2*cy);
         bool cover=g.view.passage && g.view.hero.y<g.view.gateY;
+        if(g.view.crossing>=20 && cy<1024)
+            blit(pack.westStrip,2*(384-cx),2*(672-cy));
         if(pack.linked() && !cover)drawGate();
         if(g.layout.second && !g.layout.third)entrance();
         if(!climbing && g.layout.third && pack.island && cx>620 && cx<1120)belt();
@@ -1327,6 +1439,25 @@ struct HDView:PixelCanvas {
                 int x=2*(p.x-cx),y=2*(p.y-32-cy);
                 oval(x,y,23,7,gold);oval(x,y,20,5,ink);
                 glint(x,y-43-(t/6)%3,5,gold);
+            }
+            if(g.view.crossing>=20) {
+                blit(pack.westPost,2*(823-cx),2*(913-cy));
+                int age=g.view.bridgeAge;
+                if(age<44) {
+                    int frame=age<34?2654+(age/4)%2:2655+(age-34)/2;
+                    sprite(pack.blades,frame,1092,849);
+                }
+                if(g.view.westEnergy) {
+                    sprite(pack.items,14+t%14,689,1097);
+                    glint(2*(689-cx),2*(1074-cy),4,gold);
+                }
+                if(g.view.crossing>=23 && g.view.crossing<=27 && !g.control.airborne()) {
+                    auto dest=Game::westSteps[g.view.crossing-21];
+                    int y=dest.y+300-g.terrain(g.layout.width).support(dest.x,dest.y);
+                    int sx=2*(dest.x-cx),sy=2*(y-cy);
+                    oval(sx,sy,20,6,gold);oval(sx,sy,16,4,ink);
+                    glint(sx,sy-22-t/6%4,6,gold);
+                }
             }
             for(auto &b:blades)sprite(pack.blades,b.frame(g.bladeClock),b.x,b.drawY);
             if(g.view.drops&1)sprite(pack.items,29+t%14,670,1311);
@@ -1408,7 +1539,7 @@ struct HDView:PixelCanvas {
                 for(int k=0;k<3;k++)pixels[i+k]=uint8_t(pixels[i+k]*(14-fade)/14);
             return;
         }
-        if(g.layout.third && pack.island && cx>1200)islandEvent();
+        if(g.layout.third && pack.island && cx>1200 && g.view.crossing<20)islandEvent();
         if(g.view.crossing==12 && !g.view.candy) {
             // Shift the visible pickup to the hand when the hero covers it.
             int x=2*(947-cx)+(g.control.ground==837?49:0);
@@ -1423,7 +1554,7 @@ struct HDView:PixelCanvas {
             for(auto &p:pack.items.frames.at(1377+t/3%28))
                 blit(pack.items.images.at(p.id),x+2*p.x,y+2*p.y);
         }
-        if((g.view.crossing>=9 && g.view.crossing!=14) || g.view.tradeAction || g.view.pickupTarget || g.view.picking)return;
+        if((g.view.crossing>=9 && g.view.crossing!=14 && !found) || g.view.tradeAction || g.view.pickupTarget || g.view.picking)return;
         if((g.view.north==1 || g.view.crossing==4) && !found)return;
         if(g.layout.second && !found) {
             if(g.spawnDelay)goal={246,1138};
@@ -1781,6 +1912,11 @@ void ep_stage_start_next(void *handle) {
     g.reset();
     g.arrive();
     g.sync();
+}
+void ep_stage_start_west(void *handle,int heavy,int atBridge) {
+    if(!handle)return;
+    auto &g=*static_cast<ep::Game*>(handle);
+    if(g.view.hasWestRoute)g.startWest(heavy!=0,atBridge!=0);
 }
 void ep_stage_start_trade(void *handle,int heavy) {
     if(!handle)return;

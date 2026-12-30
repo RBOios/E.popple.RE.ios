@@ -548,7 +548,7 @@ static void checkRoute(Game &game,const char *root) {
                                 }
                                 assert(v.complete==!v.hasTrade && v.crossing==11 && !v.dialogue && !h.punch);
                                 if(v.hasTrade) {
-                                    const int hpBefore=h.hp;
+                                    int hpBefore=h.hp;
                                     step(12,0);
                                     for(int n=0;n<100 && h.y>1304;n++)step(1,EP_UP);
                                     step(130,EP_LEFT|EP_TOUCH_MOVE);
@@ -556,6 +556,36 @@ static void checkRoute(Game &game,const char *root) {
                                     for(int i=0;i<2;++i) {
                                         step(1,EP_LEFT|EP_JUMP|EP_TOUCH_MOVE);
                                         step(100,EP_LEFT|EP_TOUCH_MOVE);
+                                    }
+                                    if(v.hasWestRoute) {
+                                        assert(v.crossing==20 && !v.tradeAction && h.hp==hpBefore);
+                                        for(int n=0;n<100 && h.y>1273;++n)step(1,EP_UP);
+                                        step(230,EP_LEFT|EP_TOUCH_MOVE|EP_TOUCH_RUN);
+                                        step(16,0);
+                                        assert(h.x<=780 && h.hp>0);
+                                        step(38,EP_JUMP);step(18,0);
+                                        assert(v.crossing==21 && v.enemies==10 && game.units.size()==2);
+                                        step(110,EP_HIT);step(52,EP_LEFT|EP_TOUCH_MOVE);
+                                        step(45,EP_UP);step(145,EP_HIT);step(20,0);
+                                        assert(v.crossing==22 && v.westEnergy && !v.picking);
+                                        step(49,EP_DOWN);step(53,right);
+                                        assert(v.pickupTarget==5);
+                                        int before=h.hp;
+                                        step(42,EP_HIT);step(20,0);
+                                        assert(h.hp==std::min(8,before+2) && !v.westEnergy);
+                                        for(int stage=23;stage<=28;++stage) {
+                                            step(49,EP_JUMP);step(2,0);
+                                            assert(v.crossing==stage && !h.z && !game.control.airborne());
+                                        }
+                                        assert(h.x==998 && h.y==1116 && game.control.ground==572);
+                                        step(126,right);assert(v.bridgeAge>33 && h.z<0);
+                                        step(20,0);assert(h.x==998 && !v.bridgeAge && !h.z);
+                                        step(64,right|EP_TOUCH_RUN);step(32,0);
+                                        assert(v.crossing==29 && v.enemies==11);
+                                        step(20,EP_UP);step(210,EP_HIT);step(20,0);
+                                        assert(v.crossing==30 && v.defeated==11 && h.hp>0);
+                                        hpBefore=h.hp;
+                                        std::puts("MAP002 west return, discs, battery, steps, collapse, run and guard OK");
                                     }
                                     assert(v.tradeAction==1 && !v.candy && !v.complete);
                                     step(45,EP_HIT);
@@ -590,6 +620,12 @@ static void checkRoute(Game &game,const char *root) {
                                     step(38,EP_HIT);
                                     assert(v.specialKey && v.complete==1 && v.crossing==19);
                                     assert(h.hp==hpBefore && h.heavy==swap);
+                                    if(v.hasWestRoute) {
+                                        ep_stage_start_west(&game,swap,1);
+                                        assert(v.crossing==28 && !v.bridgeAge && h.heavy==swap && h.hp==8);
+                                        ep_stage_start_west(&game,swap,0);
+                                        assert(v.crossing==20 && !v.specialKey && !v.candy && !v.complete);
+                                    }
                                     ep_stage_start_trade(&game,swap);
                                     assert(v.crossing==12 && !v.specialKey && !v.candy && !v.complete);
                                     std::puts("MAP002 candy, delivery and special key OK");
