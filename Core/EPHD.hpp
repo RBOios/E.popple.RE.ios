@@ -136,7 +136,7 @@ struct Source {
         auto p=read(paths.art()+name+".png",32*1024*1024);
         auto [sw,sh]=dimensions(p);
         if(w) {
-            require(w==1920 ? (sw==3840 && sh==1600) : w==1280 ? (sw==2560 && sh==1600) : w==6400 ? (sw==12800 && sh==4800) : (sw==3840 && sh==2546),formatError);
+            require(w==2688 ? (sw==5376 && sh==1600) : w==1920 ? (sw==3840 && sh==1600) : w==1280 ? (sw==2560 && sh==1600) : w==6400 ? (sw==12800 && sh==4800) : (sw==3840 && sh==2546),formatError);
         } else if(crop.x) {
             require(sw==1920 && sh==1080 && crop.x<=sw && crop.y<=sh &&
                     crop.x>0 && crop.y>0 && crop.x%12==0 && crop.y%12==0,formatError);
@@ -323,16 +323,34 @@ struct Pack {
     Floor otherFloor;
     Bytes initialFloor;
     Layout otherLayout;
-    Bank items;
+    Bank items,blades;
+    bool saws=false;
+    void loadBlades(Source &src) {
+        auto bytes=src.read(src.paths.raw()+"da3/BACKST2.NFS",28738);
+        require(bytes.size()==28738 && !std::memcmp(bytes.data(),"Frames of Sprite V1.2 ",22)
+                && dword(bytes,22)==2660 && dword(bytes,26)==2568,formatError);
+        for(int frame=2606;frame<=2628;frame++) {
+            int n=bytes[30+frame*5];
+            unsigned start=dword(bytes,31+frame*5);
+            require(n==1 && start<2568,formatError);
+            size_t at=30+2660*5+6*start;
+            int id=word(bytes,at),x=int16_t(word(bytes,at+2)),y=int16_t(word(bytes,at+4));
+            require(id>=146 && id<=158 && std::abs(x)<32 && std::abs(y)<32,formatError);
+            blades.frames[frame].push_back({id,x,y});
+            if(!blades.images.count(id))
+                blades.images.emplace(id,src.image("objects/BACKST2/0"+std::to_string(id)));
+        }
+    }
     std::array<Image,11> gate;
     Image lift,panel,westPanel,entry,entrySky;
     std::array<Image,11> entryGate;
     Layout entryLayout;
     Floor entryFloor;
     void loadThird(Source &src) {
-        // Load only the 640 or 960 pixel wide entrance strip,
+        // Load only the visible part of the lower strip,
         // starting at Y=1024. Never decode a third full-size board.
-        crossing=src.has(src.paths.art()+"stage-maps/MAP002-crossing.png");
+        saws=src.has(src.paths.art()+"stage-maps/MAP002-saws.png");
+        crossing=saws || src.has(src.paths.art()+"stage-maps/MAP002-crossing.png");
         if(!crossing && !src.has(src.paths.art()+"stage-maps/MAP002-entry.png"))return;
         auto raw=src.paths.raw()+"da5/";
         auto mapData=src.read(raw+"MAP002.DAT",26526);
@@ -342,7 +360,11 @@ struct Pack {
         src.remaining+=1280*800*4+1312*870*4;
         if(crossing) {
             src.remaining+=640*800*4;
-            entry=src.image("stage-maps/MAP002-crossing",1920,800);
+            if(saws) {
+                src.remaining+=768*800*4;
+                entry=src.image("stage-maps/MAP002-saws",2688,800);
+                loadBlades(src);
+            } else entry=src.image("stage-maps/MAP002-crossing",1920,800);
             // Tracer1.show uses REGISTX frame 1300 plus the action index.
             cast[6].add(0,53);cast[6].add(75,88);cast[6].add(314,339);
             cast[6].load(src,"REGISTX",1300);
@@ -381,20 +403,22 @@ struct Pack {
             cast[5].load(src,"DIODX");
             loadThird(src);
         }
-        for(int k=473;k<=(north?589:576);k++) {
+        for(int k=saws?29:473;k<=(north?589:576);k++) {
+            if(k<473 && k>42 && k!=83 && (k<193 || k>222))continue;
             if(k==577)continue;
             if(k>555 && k<565)continue;
             auto &frame=items.frames[k];
             int n=data[30+5*k];
             unsigned start=dword(data,31+5*k);
-            require(n<=16 && start<=5823u-n,formatError);
+            require(n<=16 && start<=5823u-n && (k>=473 || n>0),formatError);
             for(int j=0;j<n;++j) {
                 size_t at=30+1566*5+6*(start+j);
                 int id=word(data,at),x=int16_t(word(data,at+2)),y=int16_t(word(data,at+4));
-                require(id>=410 && id<=522 && std::abs(x)<=128 && std::abs(y)<=128,formatError);
+                bool valid=k>=473?(id>=410 && id<=522):((id>=10 && id<=25) || (id>=82 && id<=87));
+                require(valid && std::abs(x)<=128 && std::abs(y)<=128,formatError);
                 frame.push_back({id,x,y});
                 if(!items.images.count(id))
-                    items.images.emplace(id,src.image("items/ITEM17/0"+std::to_string(id)));
+                    items.images.emplace(id,src.image("items/ITEM17/"+std::string(id<100?"00":"0")+std::to_string(id)));
             }
         }
     }

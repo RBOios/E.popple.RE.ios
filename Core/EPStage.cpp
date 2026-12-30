@@ -64,6 +64,23 @@ struct Unit {
     GuardMotion guard{};
     Diod diod{};
 };
+// MAP002 DiskSaw slots from createObjects2. A full cycle consists of
+// a rest, ten rising frames, a three-frame spin, then ten falling frames.
+struct Blade {
+    int x,y,drawY,spin,rest,rate;
+    int frame(int clock) const {
+        int tick=clock%(rest+1+10*rate+spin+1+9*rate);
+        if(tick<=rest)return 2606;
+        tick-=rest;
+        if(tick<=10*rate)return 2606+tick/rate;
+        tick-=10*rate;
+        if(tick<=spin+1)return 2616+(tick/4)%3;
+        return 2619+(tick-spin-1)/rate;
+    }
+    bool live(int clock) const {int f=frame(clock);return f>=2611 && f<2624;}
+};
+constexpr Blade blades[]={{761,1284,1163,90,150,2},{802,1275,1156,100,100,1},{850,1284,1164,100,150,2}};
+
 struct Game {
     Layout layout;
     Floor floor;
@@ -72,7 +89,8 @@ struct Game {
     Control control;
     NorthBattle battle;
     int door=0,passAge=0,keyAge=0,liftDir=1,spawnDelay=0;
-    Point walkFrom{};
+    Point walkFrom{},mine{};
+    int bladeClock=0,mineAge=0,blast=0;
     void swapEntry() {
         std::swap(layout,pack->entryLayout);
         std::swap(floor,pack->entryFloor);
@@ -198,7 +216,7 @@ struct Game {
         if(layout.third)swapEntry();
         if(layout.second)swapMap();
         door=passAge=keyAge=spawnDelay=0;
-        liftDir=1;
+        liftDir=1;bladeClock=mineAge=blast=0;mine={};
         camera={layout.view.x,layout.view.y,layout.back.x,layout.back.y};
         motion=MotionState{};
         control=Control{};
@@ -225,6 +243,14 @@ struct Game {
         const auto &h=view.hero;
         const int z=control.ground;
         if(layout.third) {
+            if(view.crossing==5 && view.hasSaws) {
+                if(view.drops&1)return {EP_GUIDE_PAD,{670,1350}};
+                if(view.drops&2)return {EP_GUIDE_PAD,{700,1360}};
+                if(h.x<734)return {EP_GUIDE_ALIGN,{745,h.y}};
+                return {EP_GUIDE_CLIMB,{h.x,1284}};
+            }
+            if(view.crossing==6)return {EP_GUIDE_CROSS,{940,1270}};
+            if(view.crossing>=7)return {EP_GUIDE_FIGHT,{}};
             if(view.crossing==2) {
                 if(h.y>1375 && !control.airborne())return {EP_GUIDE_GAP,{h.x,1368}};
                 return {EP_GUIDE_GAP,{600,h.y}};
@@ -281,6 +307,7 @@ struct Game {
         view.hasNorth=pack && pack->north;
         view.hasThird=pack && pack->entry.w!=0;
         view.hasCrossing=pack && pack->crossing;
+        view.hasSaws=pack && pack->saws;
         view.mapIndex=layout.third?2:int(layout.second);
         view.guide=upperGuide().hint;
         view.stageEnemies=pack && pack->stageEnemies;
@@ -322,6 +349,10 @@ struct Game {
         const bool guard=guardArt(e.type),stand=guard && e.guard.stander;
         const int width=prop?30:disc?11:stand?12:16,height=prop?51:disc?39:stand?38:guard?34:48;
         if(prop?(depth<=-8 || depth>=18):std::abs(depth)>=(stand?13:(disc || guard)?16:20))return false;
+        // On the narrow shelf, a disc can move inside the glove's first
+        // active pose while approaching along the depth axis.
+        if(layout.third && disc && !control.airborne() && range>=0 && range<=32 &&
+           std::abs(depth)<=12 && std::abs(control.ground-floor.heightAt(e.x,e.y,layout))<=6)return true;
         return top<bottom && top+(second && h.heavy?22:24)>bottom-height &&
                (std::abs(start-e.x)<width || std::abs(end-e.x)<width);
     }
@@ -511,6 +542,42 @@ struct Game {
         camera={h.x-160,1224,16+(h.x-160)/4,18};
         sync();
     }
+    void startRewards(bool heavy) {
+        startCrossing(heavy,true);
+        view.crossing=5;view.defeated=view.enemies=5;view.drops=3;
+        view.hero.x=635;view.hero.y=1360;
+        camera={475,1224,134,18};
+        control.ground=motion.ground=terrain(layout.width).support(635,1360);
+        sync();
+    }
+    unsigned rewardsTick() {
+        auto &h=view.hero;
+        unsigned ev=0;
+        if(view.crossing==5 && !control.airborne()) {
+            auto near=[&](int x,int y){return std::abs(h.x-x)<=16 && std::abs(h.y-y)<=11;};
+            if((view.drops&1) && near(670,1350)) {
+                view.drops&=~1;h.hp=std::min(8,h.hp+4);ev|=EP_SOUND_PICK;
+            }
+            if((view.drops&2) && near(700,1360)) {
+                view.drops&=~2;view.mines=1;ev|=EP_SOUND_PICK;
+            }
+            if(control.ground==407) {
+                view.crossing=6;view.drops=0;bladeClock=110; // Middle blade visible on approach.
+                ev|=EP_STAGE_SAWS;
+            }
+        }
+        if(view.crossing==6 && h.x>=900 && !control.airborne()) {
+            units.clear();view.enemies=8;view.crossing=7;
+            addDisc({1080,1254},50,30);
+            addDisc({1158,1320},60,60);
+            addDisc({1214,1278},40,40);
+            ev|=EP_STAGE_AMBUSH;
+        }
+        if(view.crossing==7 && view.defeated==8 && !control.airborne()) {
+            view.crossing=8;view.complete=1;ev|=EP_SOUND_PICK;
+        }
+        return ev;
+    }
     unsigned crossingTick() {
         auto &h=view.hero;
         if(!h.hp)return 0;
@@ -536,10 +603,15 @@ struct Game {
             }
         }
         if(view.crossing==4 && view.defeated==5 && !control.airborne()) {
-            view.crossing=5;view.complete=1;
+            view.crossing=5;
+            if(view.hasSaws) {
+                view.drops=3;
+                return EP_STAGE_LOOT;
+            }
+            view.complete=1;
             return EP_SOUND_PICK;
         }
-        return 0;
+        return view.hasSaws && view.crossing>=5?rewardsTick():0;
     }
     unsigned returnTick() {
         auto &h=view.hero;
@@ -628,6 +700,22 @@ struct Game {
         int dx=!!(input&EP_RIGHT)-!!(input&EP_LEFT);
         int dy=!!(input&EP_DOWN)-!!(input&EP_UP);
         if(damageTimer) dx=dy=0;
+        if(view.crossing>=6)bladeClock=(bladeClock+1)%(280*221);
+        if(blast)--blast;
+        if(view.crossing==7 && view.mines && dy>0 && (edge&EP_HIT) &&
+           !damageTimer && !control.airborne() && !h.punch) {
+            mine={h.x,h.y};mineAge=0;view.planted=1;view.mines=0;
+            input&=~EP_HIT;edge&=~EP_HIT;ev|=EP_STAGE_MINE;
+        }
+        if(view.planted && (mineAge>=30 || ++mineAge==30)) {
+            for(const auto &e:units)if(e.hp && std::abs(e.x-mine.x)<23 && std::abs(e.y-mine.y)<15) {
+                view.planted=0;blast=16;ev|=EP_STAGE_BREAK;
+                for(auto &victim:units)if(victim.hp && std::abs(victim.x-mine.x)<40 && std::abs(victim.y-mine.y)<22) {
+                    victim.hp=0;victim.flash=21;++view.defeated;
+                }
+                break;
+            }
+        }
         bool active=false;
         if(!detailed()) {
             if((edge&EP_JUMP) && !h.z && motion.air<0 && !damageTimer) {
@@ -658,7 +746,7 @@ struct Game {
             }
         }
         // Keep the closest unengaged group in view until its encounter ends.
-        int limit=layout.third?(view.crossing?755:390):view.north?1190:layout.second?(view.upper==3?1060:550):layout.width-20;
+        int limit=layout.third?(view.crossing>=6?1240:view.crossing?755:390):view.north?1190:layout.second?(view.upper==3?1060:550):layout.width-20;
         for(size_t i=0;i<units.size();++i) {
             const auto &e=units[i];
             if(!foe(e.type) || !e.hp || e.diod.fall)continue;
@@ -723,6 +811,12 @@ struct Game {
             } else if(x<=limit && motion.air<0 && pass(x,h.y,h)) h.x=x;
         };
         view.phase=0;
+        if(view.crossing>=6 && !h.hurt && control.ground+h.z<427) {
+            for(auto &b:blades)if(b.live(bladeClock) && std::abs(h.x-b.x)<18 &&
+                std::abs(h.y-b.drawY-107-(h.x-b.x))<15 && std::abs(h.y-b.y)<22) {
+                receiveHit(h.x<b.x?-1:1);break;
+            }
+        }
         bool engaged=false;
         for(auto &e:units) {
             if(e.flash) --e.flash;
@@ -853,6 +947,11 @@ struct Game {
             if(layout.second)camera.backY=std::max(18,98-camera.y/12);
         }
         if(layout.third) {
+            if(control.state==Control::Action::Vault || view.crossing>=6) {
+                int target=heroY()-h.z-124;
+                camera.y+=std::clamp(target-camera.y,-5,5);
+                camera.backY=std::max(18,98-camera.y/12);
+            }
             camera.y=std::clamp(camera.y,1024,1224);
             if(view.crossing)ev|=crossingTick();
             else if(h.hp && !control.airborne() && control.ground>=343 && h.x>=334) {
@@ -966,6 +1065,21 @@ struct HDView:PixelCanvas {
         bool cover=g.view.passage && g.view.hero.y<g.view.gateY;
         if(pack.linked() && !cover)drawGate();
         if(g.layout.second && !g.layout.third)entrance();
+        if(g.layout.third && g.view.hasSaws) {
+            auto sprite=[&](const hd::Bank &bank,int frame,int x,int y) {
+                for(auto &p:bank.frames.at(frame))
+                    blit(bank.images.at(p.id),2*(x+p.x-cx),2*(y+p.y-cy));
+            };
+            for(auto &b:blades)sprite(pack.blades,b.frame(g.bladeClock),b.x,b.drawY);
+            if(g.view.drops&1)sprite(pack.items,29+t%14,670,1311);
+            if(g.view.drops&2)sprite(pack.items,193+t%30,700,1328);
+            if(g.view.planted)sprite(pack.items,83,g.mine.x,g.mine.y-107);
+            if(g.blast) {
+                int r=4*(17-g.blast);
+                for(int j=0;j<12;++j)disk(2*(g.mine.x-cx)+int(r*std::cos(j*.524)),
+                    2*(g.mine.y-107-cy)+int(r*.6*std::sin(j*.524)),2+g.blast/2,j%2?gold:white);
+            }
+        }
         if(pack.extended() && g.view.eastOpen) {
             const Point stairs[]={{2767,1049},{2768,1077},{2788,1048},{2788,1077},{2809,1048},{2809,1077}};
             for(int i:{0,2,4,1,3,5})
@@ -1356,7 +1470,7 @@ int ep_stage_attach_hd(void *handle,const char *root,EPStagePNG decode,char *err
                 map.slopes=g.layout.slopes;map.patterns=g.layout.patterns;
                 map.min={122,1339};map.max={130,1339};
                 map.view={0,1224};map.gate={102,1344};
-                map.width=pack->crossing?960:640;map.height=1424;
+                map.width=pack->entry.w/2;map.height=1424;
                 auto &f=pack->entryFloor;
                 require(f.heightAt(122,1339,map)==300 && f.heightAt(334,1376,map)==343,
                         hd::formatError);
@@ -1393,6 +1507,11 @@ void ep_stage_start_next(void *handle) {
     g.reset();
     g.arrive();
     g.sync();
+}
+void ep_stage_start_rewards(void *handle,int heavy) {
+    if(!handle)return;
+    auto &g=*static_cast<ep::Game*>(handle);
+    if(g.view.hasSaws)g.startRewards(heavy!=0);
 }
 void ep_stage_start_crossing(void *handle,int heavy,int farBank) {
     if(!handle)return;

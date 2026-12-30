@@ -1,6 +1,11 @@
 // Synthetic controller checks run on CI. Full map playback is opt-in and
 // only reads local files supplied by the developer.
 static void checkControl() {
+    for(auto blade:blades) {
+        assert(!blade.live(0) && !blade.live(blade.rest));
+        assert(blade.live(blade.rest+5*blade.rate));
+        for(int n=0;n<62000;++n)assert(blade.frame(n)>=2606 && blade.frame(n)<=2628);
+    }
     NorthBattle schedule;
     std::array<int,16> times{};
     int count=0;
@@ -121,6 +126,15 @@ static void checkControl() {
         assert(!trial.crossingTick() && trial.units.size()==3 && trial.guardBank(trial.units[0])==7);
         trial.view.defeated=5;
         assert(trial.crossingTick()==EP_SOUND_PICK && trial.view.complete==1);
+        trial.view.complete=0;trial.view.hasSaws=1;trial.view.crossing=4;
+        assert(trial.crossingTick()==EP_STAGE_LOOT && trial.view.drops==3);
+        trial.view.hero={670,1350,0,1,0,0,0,3,0};
+        trial.control.ground=332;
+        assert(trial.crossingTick()==EP_SOUND_PICK && trial.view.hero.hp==7);
+        assert(!trial.crossingTick() && trial.view.hero.hp==7 && trial.view.drops==2);
+        trial.view.hero.x=700;trial.view.hero.y=1360;
+        assert(trial.crossingTick()==EP_SOUND_PICK && trial.view.mines==1);
+        assert(!trial.crossingTick() && !trial.view.drops && trial.view.mines==1);
         std::puts("Second lift, MAP002 transfer and character retention OK");
         trial.reset();
         assert(!trial.view.upper);
@@ -420,11 +434,46 @@ static void checkRoute(Game &game,const char *root) {
                     step(49,right);
                     assert(game.view.crossing==4 && game.view.enemies==5);
                     step(650,EP_HIT);
-                    assert(game.view.complete==1 && game.view.crossing==5 && game.view.defeated==5);
+                    assert(game.view.complete==!game.view.hasSaws && game.view.crossing==5 && game.view.defeated==5);
                     ep_stage_start_crossing(&game,swap,1);
                     assert(game.view.crossing==3 && game.view.hero.hp==8 && game.view.defeated==2);
                     step(105,right);step(650,EP_HIT);
-                    assert(game.view.complete==1 && game.view.defeated==5);
+                    assert(game.view.complete==!game.view.hasSaws && game.view.defeated==5);
+                    if(game.view.hasSaws) {
+                        auto &v=game.view;
+                        auto &h=v.hero;
+                        ep_stage_start_rewards(&game,swap);
+                        assert(v.drops==3 && !v.mines && h.heavy==swap && h.hp==8);
+                        h.hp=5;
+                        step(120,right);
+                        assert(v.mines==1 && !v.drops && h.hp==8);
+                        step(80,EP_UP);step(1,upJump);step(35,0);
+                        assert(v.crossing==6 && game.control.ground==407 && !v.complete);
+                        step(90,right|EP_TOUCH_RUN);step(117,right);
+                        assert(v.crossing==7 && v.enemies==8 && game.units.size()==3);
+                        step(1,EP_DOWN|EP_HIT);
+                        assert(v.planted && !v.mines);
+                        for(int tick=0;tick<1800 && !v.complete;tick++) {
+                            unsigned keys=EP_TOUCH_MOVE;
+                            int best=10000;
+                            for(auto &e:game.units)if(e.hp) {
+                                int dx=e.x-h.x,dy=e.y-h.y;
+                                int score=std::abs(dx)+2*std::abs(dy);
+                                if(score>=best)continue;
+                                best=score;
+                                if(std::abs(dy)>6)keys=EP_TOUCH_MOVE|(dy>0?EP_DOWN:EP_UP);
+                                else if(std::abs(dx)>42)keys=EP_TOUCH_MOVE|(dx>0?EP_RIGHT:EP_LEFT);
+                                else keys=EP_TOUCH_MOVE|EP_HIT;
+                            }
+                            step(1,keys);
+                        }
+                        assert(v.complete==1 && v.crossing==8 && v.defeated==8 && h.hp>0);
+                        ep_stage_start_rewards(&game,swap);
+                        assert(v.drops==3 && !v.mines && !v.planted && !v.complete);
+                        step(120,right);step(80,EP_UP);step(1,upJump);step(35,0);step(35,right|EP_TOUCH_RUN);
+                        assert(v.crossing==6 && h.hp==7 && h.hurt);
+                        std::cout<<"MAP002 rewards, mine, saw contact and 8/8 OK"<<std::endl;
+                    }
                     ep_stage_start_crossing(&game,swap,0);
                     step(1500,0);
                     assert(game.view.complete==-1);

@@ -6,7 +6,7 @@ namespace ep {
 // Native 60 Hz controller. Keep the fractional part across ticks, including
 // negative steps. The public stage and camera coordinates are whole pixels.
 struct Control {
-    enum class Action { Idle, Walk, Up, Run, Jump, Hop, Slide, Strike };
+    enum class Action { Idle, Walk, Up, Run, Jump, Hop, Slide, Strike, Vault };
     Action state=Action::Idle;
     int frame=0,age=0,rx=0,ry=0,ground=300;
     int tapDir=0,tapAge=0,hitStop=0,chain=0,chainTime=0;
@@ -14,7 +14,7 @@ struct Control {
     bool longHop=false,movingStrike=false,hit=false,active=false;
     Point launch;
     std::array<int,2> beltAge{};
-    bool airborne() const {return state==Action::Jump || state==Action::Hop;}
+    bool airborne() const {return state==Action::Jump || state==Action::Hop || state==Action::Vault;}
     bool running() const {return state==Action::Run;}
     bool longJumpReady() const {return running() && age>=17;}
     void enter(Action next) {state=next;age=0;}
@@ -54,7 +54,9 @@ struct Control {
             int z=t.support(x/256,y/256);
             if(t.map.third) {
                 // Only allow a gap crossing in flight after clearing the first bank.
-                if(y/256<1352 || y/256>=1398)return false;
+                if(t.crossing>=6) {
+                    if(x/256<734 || y/256<1248 || y/256>=1344 || z<407 || z>411)return false;
+                } else if(y/256<(t.crossing==5?1328:1352) || y/256>=1398)return false;
                 if(t.crossing>=3 && x/256<512)return false;
                 if(z<290 && !(air && t.crossing==2 && x/256>=410 && x/256<=610))return false;
                 if(t.crossing==1 && x/256>494)return false;
@@ -211,6 +213,21 @@ struct Control {
         active=false;
         if(hitStop>0) {--hitStop;return 0;}
         belts(h,t,cam);
+        // Assisted north jump across the 75-unit rise, using both heroes'
+        // normal jump poses. Commit only to a verified landing on FLOOR2.
+        if(t.crossing==5 && !airborne() && !h.punch && dy<0 && (edge&EP_JUMP) &&
+           h.x>=734 && h.y<=1340 && t.support(h.x,1284)==407) {
+            enter(Action::Vault);launch={h.x,h.y};rx=ry=h.walk=chainTime=tapDir=0;
+            return EP_SOUND_JUMP;
+        }
+        if(state==Action::Vault) {
+            frame=m.jump[age];
+            int tick=++age;
+            h.y=launch.y+(1284-launch.y)*tick/32;
+            h.z=75*tick/32+tick*(32-tick)/6;
+            if(tick==32)land(h,407,false);
+            return 0;
+        }
         if(airborne()) {
             fly(h,t,m,(edge&(EP_LEFT|EP_RIGHT))?0:dx,(edge&(EP_UP|EP_DOWN))?0:dy,edge,events);
             return events;
