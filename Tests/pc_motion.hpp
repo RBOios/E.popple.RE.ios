@@ -654,7 +654,7 @@ static void checkRoute(Game &game,const char *root) {
                                     for(int n=0;n<80 && !v.pickupTarget;++n)step(1,right);
                                     assert(v.pickupTarget==4);
                                     step(38,EP_HIT);
-                                    assert(v.specialKey && v.complete==1 && v.crossing==19);
+                                    assert(v.specialKey && v.complete==!v.hasEastRoute && v.crossing==19);
                                     assert(h.hp==hpBefore && h.heavy==swap);
                                     Bytes firstFrame(EP_HD_W*EP_HD_H*4);
                                     auto checkStart=[&]() {
@@ -663,6 +663,40 @@ static void checkRoute(Game &game,const char *root) {
                                         assert(ep_stage_draw(&game,firstFrame.data(),int(firstFrame.size()),0));
                                         assert(h.heavy==swap && !v.complete && !v.picking && !v.candy);
                                     };
+                                    if(v.hasEastRoute) {
+                                        // Keep the key through both jumps and require a fresh X press.
+                                        step(8,0);
+                                        assert(!v.tradeAction);
+                                        for(int i=0;i<50 && h.y<1304;++i)step(1,EP_DOWN);
+                                        for(int i=0;i<50 && h.y>1304;++i)step(1,EP_UP);
+                                        step(165,EP_LEFT|EP_TOUCH_MOVE);
+                                        for(int i=0;i<2;++i) {
+                                            step(1,EP_LEFT|EP_JUMP|EP_TOUCH_MOVE);
+                                            step(100,EP_LEFT|EP_TOUCH_MOVE);
+                                        }
+                                        assert(v.crossing==19 && v.tradeAction==4 && v.specialKey);
+                                        step(1,EP_HIT);
+                                        assert(v.crossing==42 && v.specialKey && h.hp==hpBefore && h.heavy==swap);
+                                        assert(game.units.size()==1 && !h.punch);
+                                        step(20,EP_HIT);assert(!h.punch);
+                                        ep_stage_start_east(&game,swap);checkStart();
+                                        assert(v.crossing==42 && v.specialKey && v.enemies-v.defeated==1);
+                                        step(19,0);step(108,right);step(300,EP_HIT);
+                                        assert(v.crossing==43 && !v.routeJump);
+                                        step(180,right);step(10,0);
+                                        for(int height:{588,605,645,678}) {
+                                            assert(v.routeJump);
+                                            step(44,EP_JUMP);step(5,0);
+                                            assert(game.control.ground==height && !h.z);
+                                            assert(ep_stage_draw(&game,firstFrame.data(),int(firstFrame.size()),0));
+                                        }
+                                        assert(v.crossing==47 && game.units.size()==3);
+                                        step(31,EP_UP);step(360,EP_HIT);
+                                        assert(v.crossing==48 && v.defeated==v.enemies && !v.complete);
+                                        step(60,EP_UP);step(140,right);
+                                        assert(v.crossing==49 && v.complete==1 && v.specialKey && h.hp>0);
+                                        std::puts("MAP002 special key return, east road, four jumps and deck clear OK");
+                                    }
                                     if(v.hasWestRoute) {
                                         ep_stage_start_west(&game,swap,1);checkStart();
                                         assert(v.crossing==28 && !v.bridgeAge && h.heavy==swap && h.hp==8);

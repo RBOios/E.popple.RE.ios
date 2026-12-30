@@ -31,7 +31,7 @@ struct Control {
         bool eastOpen=false;
         int upper=0,north=0,crossing=0;
         bool island=false;
-        bool islandPath() const {return crossing==8 || crossing==11 || crossing==14 || crossing==18;}
+        bool islandPath() const {return crossing==8 || crossing==11 || crossing==14 || crossing==18 || crossing==19;}
         int height(int x,int y) const {
             // The intact bridge covers a diagonal void on FLOOR2.
             if(map.third && crossing==28 && x>=1032 && x<1152 && y==1116)return 572;
@@ -68,6 +68,12 @@ struct Control {
                     if(px<906 || px>1142 || py<1040 || py>=1080 || z<691 || z>695)return false;
                 } else if(t.crossing==40) {
                     if(x/256<1152 || x/256>1216 || y/256<1088 || y/256>1139 || z!=572)return false;
+                } else if(t.crossing>=47) {
+                    int px=x/256,py=y/256;
+                    if(px<1384 || px>1604 || py<1050 || py>1108 || z<672 || z>678)return false;
+                } else if(t.crossing>=42) {
+                    int px=x/256,py=y/256;
+                    if(px<1160 || px>1406 || py<1096 || py>1139 || z<572 || z>576)return false;
                 } else if(t.crossing>=29) {
                     if(x/256<1152 || x/256>1240 || y/256<1080 || y/256>1127 || z!=572)return false;
                 } else if(t.islandPath()) {

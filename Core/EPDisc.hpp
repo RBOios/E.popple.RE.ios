@@ -40,6 +40,8 @@ struct DiscMotion {
         int nx=fx/256,ny=fy/256;
         if(map.third && x<734) {
             if(nx<540 || nx>704 || ny<1224 || ny>=1288)return false;
+        } else if(map.third && x>=1376) {
+            if(nx<1384 || nx>1604 || ny<1050 || ny>1108)return false;
         } else if(map.third && (nx<905 || nx>1240 || ny<1248 || ny>=1344))return false;
         if(nx<map.view.x+8 || nx>=map.width-8 || ny<0 || ny>map.height-10)return false;
         const int z=height(floor,map,x,y);

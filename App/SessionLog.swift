@@ -5,7 +5,7 @@ import Foundation
 enum StartPoint: Int, CaseIterable {
     case first = 0, solo = 1, pair = 2, next = 3, lift = 4, north = 5
     case returnPath = 6, crossing = 7, rewards = 8, island = 9
-    case candy = 10, west = 11, posts = 12
+    case candy = 10, west = 11, posts = 12, east = 13
 
     var isStage: Bool { self != .solo && self != .pair }
 
@@ -23,6 +23,7 @@ enum StartPoint: Int, CaseIterable {
         case .island: return "MAP002 디스크 전투 후 시작"
         case .candy: return "MAP002 사탕부터 시작"
         case .west: return farBank ? "MAP002 무너지는 다리부터 시작" : "MAP002 서쪽 길부터 시작"
+        case .east: return "MAP002 동쪽 길부터 시작"
         case .posts: return "MAP002 윗길부터 시작"
         }
     }

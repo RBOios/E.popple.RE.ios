@@ -10,7 +10,7 @@ struct GuardMotion {
     State state=State::Idle;
     int age=0,frame=539,rx=0,ry=0,stop=0;
     int speedX=160,speedY=96;
-    bool stander=false,connected=false,warning=false;
+    bool eastRoad=false,stander=false,connected=false,warning=false;
 
     void configure(Kind type,int spawnX) {
         stander=type==Kind::Stander || type==Kind::Tracer;
@@ -36,7 +36,11 @@ struct GuardMotion {
     // climbing a wall. Keep fractions on the axis that was not blocked.
     void move(int &x,int &y,int vx,int vy,const Floor &floor,const Layout &map) {
         auto can=[&](int nx,int ny) {
-            if(map.third && y<1080) {
+            if(map.third && !eastRoad && x>=1376 && y<1112) {
+                if(nx<1384 || nx>1604 || ny<1050 || ny>1108)return false;
+            } else if(map.third && eastRoad) {
+                if(nx<1160 || nx>1406 || ny<1096 || ny>1139)return false;
+            } else if(map.third && y<1080) {
                 if(nx<906 || nx>1142 || ny<1040 || ny>=1080)return false;
             } else if(map.third && y<1200) {
                 if(nx<1152 || nx>1240 || ny<1080 || ny>1127)return false;
