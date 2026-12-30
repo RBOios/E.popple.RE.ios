@@ -12,14 +12,14 @@ on:
           - macos-15-intel
           - macos-15
   push:
-    branches: [port/0.7.7]
+    branches: [main, master]
 
 permissions:
   contents: read
 
 jobs:
   ios:
-    runs-on: macos-15-intel
+    runs-on: ${{ inputs.macos_runner == 'macos-15' && 'macos-15' || 'macos-15-intel' }}
     timeout-minutes: 25
     steps:
       - name: Check out project
@@ -48,30 +48,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: EPPort-iOS
-          path: |
-            build/EPPort-unsigned.ipa
+          path: build/EPPort-unsigned.ipa
           if-no-files-found: error
           retention-days: 14
           compression-level: 0
-
-  previous-builds:
-    name: Retain the verified replacement
-    needs: ios
-    if: github.event_name == 'push' && github.ref == 'refs/heads/port/0.7.7' && github.run_attempt == 1
-    runs-on: ubuntu-latest
-    timeout-minutes: 6
-    permissions:
-      actions: write
-    steps:
-      - name: Retire previous run only after verifying the new artifact
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          repo="repos/RBOios/E.popple.RE.ios/actions/runs"
-          test "$GITHUB_REPOSITORY" = 'RBOios/E.popple.RE.ios'
-          test "$(gh api "$repo/$GITHUB_RUN_ID/artifacts" --jq '[.artifacts[] | select(.name == "EPPort-iOS" and .expired == false and .size_in_bytes > 0)] | length')" = 1
-          if [[ "$(gh api "$repo" --jq '[.workflow_runs[] | select(.id == 52669897166 and .workflow_id == 470388195 and .run_number == 28 and .head_sha == "e8ef6f1dadac9ac9147aeb6bae917ebf0709b1b9" and .status == "completed")] | length')" == 1 ]]; then
-            gh api --method DELETE "$repo/52669897166"
-          fi
