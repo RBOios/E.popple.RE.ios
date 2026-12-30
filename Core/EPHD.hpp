@@ -324,7 +324,7 @@ struct Pack {
     Bytes initialFloor;
     Layout otherLayout;
     Bank items,blades;
-    bool saws=false;
+    bool saws=false,pickupFrames=false;
     void loadBlades(Source &src) {
         auto bytes=src.read(src.paths.raw()+"da3/BACKST2.NFS",28738);
         require(bytes.size()==28738 && !std::memcmp(bytes.data(),"Frames of Sprite V1.2 ",22)
@@ -455,6 +455,12 @@ struct Pack {
             }
         }
         const char *names[]={"CPULV1X","FANLV1X","DISCX",stageEnemies?"BTRANSX":"TRANSX",stageEnemies?"REGISTX":"TRANS2X"};
+        // 0.7.6 contains both frame tables but lacks six pickup sprite parts.
+        pickupFrames=src.has(src.paths.art()+"stage-maps/MAP002-saws.png");
+        for(auto part:{"CPULV1X/0288","CPULV1X/0307","CPULV1X/0308","CPULV1X/0343",
+                       "FANLV1X/0115","FANLV1X/0267"})
+            pickupFrames=pickupFrames && src.has(src.paths.art()+"characters/"+part+".png");
+        if(pickupFrames)for(int i:{0,1})cast[i].add(846,862);
         for(int i=0;i<5;++i)cast[i].load(src,names[i]);
         loadEntrance(src);
     }

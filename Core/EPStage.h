@@ -24,6 +24,8 @@ typedef struct {
     int hasThird; // HD MAP002 entry available
     int hasCrossing, crossing; // 1 Tracers, 2 gap, 3 far bank, 4 ambush, 5 drops or legacy clear, 6 saws, 7 discs, 8 clear
     int hasSaws,drops,mines,planted; // drops bit 0 energy, bit 1 mine
+    int pickupTarget,picking; // 1 energy, 2 mine, 0 none
+    int pickupNotice,healed; // ticks left for the last pickup, actual HP gained (-1 for mine)
     int guide; // EP_GUIDE_* for the path above the lift
 } EPStageState;
 enum {

@@ -426,6 +426,12 @@ private final class PracticeSession: ObservableObject {
                 SessionLog.record("MAP002 · 회복 아이템과 지뢰 등장")
                 sound("ITEMCHAN")
             }
+            if inStage, events & UInt32(EP_SOUND_PICK) != 0, let stage = stage {
+                let current = ep_stage_state(stage.engine)
+                if current.pickupNotice > 0, current.picking != 0 {
+                    SessionLog.record(current.healed < 0 ? "MAP002 · 지뢰 획득" : "MAP002 · 배터리 획득 · 체력 +\(current.healed)")
+                }
+            }
             if events & UInt32(EP_STAGE_SAWS) != 0 {
                 SessionLog.record("MAP002 · 톱날 다리 도착")
             }
@@ -667,7 +673,7 @@ struct PracticeView: View {
         if graphics == nil { return "기본 화면입니다. 홈에서 HD 자료를 연결할 수 있습니다." }
         if !session.ready { return "MAP000 HD 그래픽을 준비하고 있습니다." }
         if session.stage == nil { return "홈에서 HD 자료를 확인하세요." }
-        if session.state.hasSaws == 1 { return "HD 0.7.6 연결됨  ·  MAP002 톱날 다리와 디스크 전투까지 진행할 수 있어요." }
+        if session.state.hasSaws == 1 { return "MAP002  ·  두 번째 발판에서 배터리와 지뢰 가까이 가서 X로 주우세요." }
         if session.state.hasCrossing == 1 { return "HD 0.7.5 연결됨  ·  톱날 다리는 HD 0.7.6 PAK를 선택하세요." }
         if session.state.hasThird == 1 { return "HD 0.7.3 연결됨  ·  MAP002 전투는 홈에서 HD 0.7.6 PAK를 선택하세요." }
         if session.state.hasNorth == 1 { return "HD 0.7.2 연결됨  ·  MAP002에 진입하려면 HD 0.7.6을 선택하세요." }
@@ -720,8 +726,16 @@ struct PracticeView: View {
                 case 4: return "두 번째 발판  ·  적 세 마리를 쓰러뜨리세요"
                 case 5:
                     if session.state.hasSaws == 0 { return "두 번째 발판 전투 완료" }
-                    if session.state.drops & 1 != 0 { return "회복 아이템 위로 이동하세요" }
-                    if session.state.drops & 2 != 0 { return "지뢰 위로 이동해 주우세요" }
+                    if session.state.pickupNotice > 0 && (session.state.pickupTarget == 0 || session.state.pickupNotice > 32) {
+                        let gain = session.state.healed
+                        if gain < 0 { return "지뢰 1개 획득" }
+                        return gain == 0 ? "배터리 획득  ·  체력 최대" : "배터리 획득  ·  체력 +\(gain)"
+                    }
+                    if session.state.picking != 0 { return "줍는 중" }
+                    if session.state.pickupTarget == 1 { return "X로 H 배터리 줍기" }
+                    if session.state.pickupTarget == 2 { return "X로 지뢰 줍기" }
+                    if session.state.drops & 1 != 0 { return "H 배터리 가까이에서 X로 줍기" }
+                    if session.state.drops & 2 != 0 { return "지뢰 가까이에서 X로 줍기" }
                     if hero.x < 734 { return "→ 발판 오른쪽 끝으로 이동" }
                     return hero.y > 1340 ? "↑ 발판 위쪽 끝으로 이동" : "↑ 를 누른 채 A로 톱날 다리에 오르세요"
                 case 6: return "톱날이 들어가면 → 달리기 또는 A로 점프"
@@ -821,7 +835,7 @@ struct PracticeView: View {
             ZStack {
                 action(.b, "교대", .pink, pad.diameter).offset(y: -radius)
                 runButton(pad).offset(x: -radius)
-                action(.x, "공격", .mint, pad.diameter).offset(x: radius)
+                action(.x, attackLabel, .mint, pad.diameter).offset(x: radius)
                 action(.a, "점프", amber, pad.diameter).offset(y: radius)
             }
             .frame(width: pad.side, height: pad.side)
@@ -829,7 +843,7 @@ struct PracticeView: View {
             let size = layout.stick
             let d: CGFloat = max(44, size * 0.46)
             ZStack {
-                action(.x, "공격", .mint, d, halo: 0).offset(x: -size*0.25)
+                action(.x, attackLabel, .mint, d, halo: 0).offset(x: -size*0.25)
                 action(.a, "점프", amber, d, halo: 0).offset(x: size*0.24, y: size*0.245)
                 if session.game.players == 1 {
                     action(.b, "교대", .pink, d, halo: 0).offset(x: size*0.24, y: -size*0.245)
@@ -873,12 +887,16 @@ struct PracticeView: View {
         .accessibilityHint("누른 채 좌우로 이동하세요. 점프 버튼으로 밀면 뛰어오릅니다.")
     }
 
+    private var attackLabel: String {
+        if session.inStage && session.state.picking != 0 { return "줍는 중" }
+        return session.inStage && session.state.pickupTarget != 0 ? "줍기" : "공격"
+    }
     private func action(_ key: PadKey, _ label: String, _ color: Color,
                         _ diameter: CGFloat, halo: CGFloat = 4) -> some View {
         let pressed = session.buttons.contains(key)
         return VStack(spacing: 0) {
             Text(key.rawValue).font(.system(size: diameter*0.30, weight: .black, design: .rounded))
-            Text(label).font(.system(size: diameter*0.24, weight: .heavy))
+            Text(label).font(.system(size: diameter*0.24, weight: .heavy)).lineLimit(1).minimumScaleFactor(0.75)
         }
         .frame(width: diameter, height: diameter)
         .foregroundStyle(Color.black).background(pressed ? Color.white : color, in: Circle())

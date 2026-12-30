@@ -91,6 +91,9 @@ struct Game {
     int door=0,passAge=0,keyAge=0,liftDir=1,spawnDelay=0;
     Point walkFrom{},mine{};
     int bladeClock=0,mineAge=0,blast=0;
+    int pickupAge=0;
+    bool pickupHeld=false;
+    static constexpr Point energySpot{670,1350},mineSpot{700,1360};
     void swapEntry() {
         std::swap(layout,pack->entryLayout);
         std::swap(floor,pack->entryFloor);
@@ -133,6 +136,7 @@ struct Game {
         return z>=250 && z<800 && std::abs(z-prev)<=16;
     }
     int heroFrame() const {
+        if(view.picking && pack->pickupFrames)return 846+(pickupAge-1)/2;
         if(detailed())return control.frame;
         const auto &h=view.hero;
         const auto &m=pack->moves[h.heavy];
@@ -220,6 +224,7 @@ struct Game {
         camera={layout.view.x,layout.view.y,layout.back.x,layout.back.y};
         motion=MotionState{};
         control=Control{};
+        pickupAge=0;pickupHeld=false;
         held=0; vz=0; swing=0; damageTimer=0; view={};
         view.hero={layout.min.x,layout.min.y,0,1,0,0,0,8,0};
         view.gateX=layout.gate.x;view.gateY=layout.gate.y;
@@ -244,8 +249,9 @@ struct Game {
         const int z=control.ground;
         if(layout.third) {
             if(view.crossing==5 && view.hasSaws) {
-                if(view.drops&1)return {EP_GUIDE_PAD,{670,1350}};
-                if(view.drops&2)return {EP_GUIDE_PAD,{700,1360}};
+                if(view.picking || view.pickupTarget)return {EP_GUIDE_FIGHT,{}};
+                if(view.drops&1)return {EP_GUIDE_PAD,energySpot};
+                if(view.drops&2)return {EP_GUIDE_PAD,mineSpot};
                 if(h.x<734)return {EP_GUIDE_ALIGN,{745,h.y}};
                 return {EP_GUIDE_CLIMB,{h.x,1284}};
             }
@@ -309,6 +315,7 @@ struct Game {
         view.hasCrossing=pack && pack->crossing;
         view.hasSaws=pack && pack->saws;
         view.mapIndex=layout.third?2:int(layout.second);
+        view.pickupTarget=pickupTarget();
         view.guide=upperGuide().hint;
         view.stageEnemies=pack && pack->stageEnemies;
         view.running=control.running();
@@ -550,17 +557,53 @@ struct Game {
         control.ground=motion.ground=terrain(layout.width).support(635,1360);
         sync();
     }
+    // The retail attack press checks scanItem before starting a punch.
+    // Give touch controls a symmetric reach, and pick just the closest drop.
+    int pickupTarget() const {
+        const auto &h=view.hero;
+        if(view.crossing!=5 || !view.hasSaws || !view.drops || view.picking ||
+           !h.hp || h.z || damageTimer || control.airborne() || control.ground!=332)return 0;
+        int best=0,distance=2000;
+        auto consider=[&](int id,Point spot) {
+            int dx=h.x-spot.x,dy=h.y-spot.y;
+            if(!(view.drops&id) || std::abs(dx)>29 || std::abs(dy)>20)return;
+            int d=dx*dx+dy*dy;
+            if(d<distance) {best=id;distance=d;}
+        };
+        consider(1,energySpot);consider(2,mineSpot);
+        return best;
+    }
+    unsigned pickupTick(int target) {
+        auto &h=view.hero;
+        if(!view.picking) {
+            view.picking=target;pickupAge=0;pickupHeld=true;
+            control.interrupt(h);
+            int dx=(target==1?energySpot:mineSpot).x-h.x;
+            if(dx)h.face=sign(dx);
+            view.pickupNotice=0;
+        }
+        // A_PickUpItem uses frames 846..862, each held for two ticks.
+        ++pickupAge;
+        unsigned event=0;
+        if(pickupAge==15) {
+            view.drops&=~view.picking;
+            if(view.picking==1) {
+                view.healed=std::min(4,8-h.hp);
+                h.hp+=view.healed;
+            } else {
+                view.mines=1;view.healed=-1;
+            }
+            view.pickupNotice=72;
+            event=EP_SOUND_PICK;
+        }
+        if(pickupAge>34)view.picking=0;
+        sync();
+        return event;
+    }
     unsigned rewardsTick() {
         auto &h=view.hero;
         unsigned ev=0;
         if(view.crossing==5 && !control.airborne()) {
-            auto near=[&](int x,int y){return std::abs(h.x-x)<=16 && std::abs(h.y-y)<=11;};
-            if((view.drops&1) && near(670,1350)) {
-                view.drops&=~1;h.hp=std::min(8,h.hp+4);ev|=EP_SOUND_PICK;
-            }
-            if((view.drops&2) && near(700,1360)) {
-                view.drops&=~2;view.mines=1;ev|=EP_SOUND_PICK;
-            }
             if(control.ground==407) {
                 view.crossing=6;view.drops=0;bladeClock=110; // Middle blade visible on approach.
                 ev|=EP_STAGE_SAWS;
@@ -692,6 +735,13 @@ struct Game {
         if(!detailed() && h.punch) --h.punch;
         if(motion.window) --motion.window;
         if(!motion.window) motion.chain=0;
+        if(view.pickupNotice)--view.pickupNotice;
+        if(!(input&EP_HIT))pickupHeld=false;
+        if(pickupHeld)input&=~EP_HIT;
+        if(view.picking)return pickupTick(view.picking);
+        if((edge&EP_HIT) && !(edge&(EP_JUMP|EP_SWAP))) {
+            if(int target=pickupTarget())return pickupTick(target);
+        }
         if((edge&EP_SWAP) && !damageTimer && (!detailed() || !control.airborne())) {
             control.interrupt(h);
             h.heavy^=1; h.punch=0; motion.chain=0;
@@ -1070,6 +1120,12 @@ struct HDView:PixelCanvas {
                 for(auto &p:bank.frames.at(frame))
                     blit(bank.images.at(p.id),2*(x+p.x-cx),2*(y+p.y-cy));
             };
+            if(g.view.pickupTarget) {
+                auto p=g.view.pickupTarget==1?Game::energySpot:Game::mineSpot;
+                int x=2*(p.x-cx),y=2*(p.y-32-cy);
+                oval(x,y,23,7,gold);oval(x,y,20,5,ink);
+                glint(x,y-43-(t/6)%3,5,gold);
+            }
             for(auto &b:blades)sprite(pack.blades,b.frame(g.bladeClock),b.x,b.drawY);
             if(g.view.drops&1)sprite(pack.items,29+t%14,670,1311);
             if(g.view.drops&2)sprite(pack.items,193+t%30,700,1328);
@@ -1150,6 +1206,7 @@ struct HDView:PixelCanvas {
                 for(int k=0;k<3;k++)pixels[i+k]=uint8_t(pixels[i+k]*(14-fade)/14);
             return;
         }
+        if(g.view.pickupTarget || g.view.picking)return;
         if((g.view.north==1 || g.view.crossing==4) && !found)return;
         if(g.layout.second && !found) {
             if(g.spawnDelay)goal={246,1138};

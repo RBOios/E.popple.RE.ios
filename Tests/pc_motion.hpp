@@ -126,15 +126,32 @@ static void checkControl() {
         assert(!trial.crossingTick() && trial.units.size()==3 && trial.guardBank(trial.units[0])==7);
         trial.view.defeated=5;
         assert(trial.crossingTick()==EP_SOUND_PICK && trial.view.complete==1);
-        trial.view.complete=0;trial.view.hasSaws=1;trial.view.crossing=4;
+        trial.view.complete=0;pack.saws=true;trial.view.hasSaws=1;trial.view.crossing=4;
         assert(trial.crossingTick()==EP_STAGE_LOOT && trial.view.drops==3);
         trial.view.hero={670,1350,0,1,0,0,0,3,0};
         trial.control.ground=332;
-        assert(trial.crossingTick()==EP_SOUND_PICK && trial.view.hero.hp==7);
-        assert(!trial.crossingTick() && trial.view.hero.hp==7 && trial.view.drops==2);
-        trial.view.hero.x=700;trial.view.hero.y=1360;
-        assert(trial.crossingTick()==EP_SOUND_PICK && trial.view.mines==1);
-        assert(!trial.crossingTick() && !trial.view.drops && trial.view.mines==1);
+        assert(!trial.crossingTick() && trial.view.drops==3 && trial.pickupTarget()==1);
+        trial.view.hero.y=1329;
+        assert(!trial.pickupTarget());
+        trial.view.hero.x=681;trial.view.hero.y=1354;
+        trial.control.ground=407;
+        assert(!trial.pickupTarget());
+        trial.control.ground=332;
+        trial.control.enter(Control::Action::Jump);
+        assert(!trial.pickupTarget());
+        trial.control.enter(Control::Action::Idle);
+        trial.held=0; // End the held attack from the preceding map transition.
+        // One press in overlapping reach should choose only the closest drop.
+        for(int i=1;i<=35;++i) {
+            assert(trial.tick(i<35?EP_HIT:0)==(i==15?unsigned(EP_SOUND_PICK):0u));
+            assert(trial.view.hero.hp==(i<15?3:7) && trial.view.drops==(i<15?3:2));
+            assert(trial.view.picking==(i<35?1:0) && !trial.view.hero.punch);
+        }
+        assert(trial.view.healed==4 && trial.view.pickupTarget==2);
+        for(int i=1;i<=35;++i)
+            assert(trial.tick(i==1?EP_HIT:0)==(i==15?unsigned(EP_SOUND_PICK):0u));
+        assert(!trial.view.drops && trial.view.mines==1 && trial.view.healed==-1);
+        std::puts("MAP002 X pickup, range, overlap, airborne and HP recovery OK");
         std::puts("Second lift, MAP002 transfer and character retention OK");
         trial.reset();
         assert(!trial.view.upper);
@@ -444,7 +461,29 @@ static void checkRoute(Game &game,const char *root) {
                         auto &h=v.hero;
                         ep_stage_start_rewards(&game,swap);
                         assert(v.drops==3 && !v.mines && h.heavy==swap && h.hp==8);
-                        h.hp=5;
+                        assert(!v.pickupTarget);
+                        step(1,EP_HIT);
+                        assert(h.punch && !v.picking && v.drops==3);
+                        ep_stage_start_rewards(&game,swap);
+                        step(120,right);
+                        assert(v.drops==3 && !v.mines); // passing does not consume
+                        ep_stage_start_rewards(&game,swap);
+                        h.x=695;
+                        step(1,0);
+                        assert(v.pickupTarget==2);
+                        step(1,EP_HIT);step(34,0);
+                        assert(v.mines==1 && v.drops==1 && v.pickupTarget==1);
+                        step(1,EP_HIT);step(34,0);
+                        assert(h.hp==8 && !v.healed && v.pickupNotice && !v.drops);
+                        ep_stage_start_rewards(&game,swap);
+                        h.hp=5;h.x=682;
+                        step(1,0);
+                        assert(v.pickupTarget==1);
+                        step(45,EP_HIT);
+                        assert(!h.punch && h.hp==8 && v.healed==3 && v.drops==2 && !v.mines);
+                        step(1,0);
+                        assert(v.pickupTarget==2);
+                        step(1,EP_HIT);step(34,0);
                         step(120,right);
                         assert(v.mines==1 && !v.drops && h.hp==8);
                         step(80,EP_UP);step(1,upJump);step(35,0);
