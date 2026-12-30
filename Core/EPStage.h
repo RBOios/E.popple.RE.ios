@@ -30,6 +30,7 @@ typedef struct {
     int hasTrade,candy,specialKey; // 12 climb, 13 return shortcut, 14 deliver, 15 approach, 16 talk, 17 reward, 18 collect, 19 done
     int tradeAction; // 1 shortcut to candy, 2 shortcut back, 3 give candy
     int hasWestRoute,bridgeAge,westEnergy; // 20 saws, 21 discs, 22..27 steps, 28 bridge, 29 guard, 30 onward
+    int hasUpperRoute,routeJump; // 30..33 posts, 34 combat, 35 climb, 36..40 return, 41 candy descent
     int guide; // EP_GUIDE_* for the path above the lift
 } EPStageState;
 enum {
@@ -55,6 +56,7 @@ int ep_stage_attach_hd(void *handle, const char *root, EPStagePNG decode, char *
 enum { EP_HD_W=640, EP_HD_H=400 };
 void ep_stage_reset(void *handle);
 void ep_stage_start_next(void *handle);
+void ep_stage_start_posts(void *handle,int heavy);
 void ep_stage_start_west(void *handle,int heavy,int atBridge);
 void ep_stage_start_trade(void *handle,int heavy);
 void ep_stage_start_island(void *handle,int heavy);

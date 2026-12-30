@@ -136,7 +136,7 @@ struct Source {
         auto p=read(paths.art()+name+".png",32*1024*1024);
         auto [sw,sh]=dimensions(p);
         if(w) {
-            require(w==2048 ? (sw==4096 && sh==1408) : w==640 ? (sw==1280 && sh==1600) : w==3584 ? (sw==7168 && sh==1600) : w==2688 ? (sw==5376 && sh==1600) : w==1920 ? (sw==3840 && sh==1600) : w==1280 ? (sw==2560 && sh==1600) : w==6400 ? (sw==12800 && sh==4800) : (sw==3840 && sh==2546),formatError);
+            require(w==1408 ? (sw==2816 && sh==1536) : w==2048 ? (sw==4096 && sh==1408) : w==640 ? (sw==1280 && sh==1600) : w==3584 ? (sw==7168 && sh==1600) : w==2688 ? (sw==5376 && sh==1600) : w==1920 ? (sw==3840 && sh==1600) : w==1280 ? (sw==2560 && sh==1600) : w==6400 ? (sw==12800 && sh==4800) : (sw==3840 && sh==2546),formatError);
         } else if(crop.x) {
             require(sw==1920 && sh==1080 && crop.x<=sw && crop.y<=sh &&
                     crop.x>0 && crop.y>0 && crop.x%12==0 && crop.y%12==0,formatError);
@@ -329,7 +329,7 @@ struct Pack {
     Bank items,blades,kid,talk;
     std::array<Image,29> conveyor;
     bool island=false,trade=false;
-    Image candyMap,westStrip,westPost;
+    Image candyMap,westStrip,westPost,upperStrip;
     bool westRoute=false;
     // The retail speech outlines have transparent interiors. Fill only the
     // area enclosed between the two edges of each scan line, once on load.
@@ -359,6 +359,10 @@ struct Pack {
                 src.remaining+=2048*704*4+1024*1024;
                 westStrip=src.image("stage-maps/MAP002-west",2048,704);
                 westPost=src.image("objects/BACKST2/0173",0,0);
+                if(src.has(src.paths.art()+"stage-maps/MAP002-upper.png")) {
+                    src.remaining+=1408*768*4;
+                    upperStrip=src.image("stage-maps/MAP002-upper",1408,768);
+                }
             }
             kid.add(16,53);kid.add(55,72);
             talk.add(65,71);talk.add(75,80);talk.add(85,92);

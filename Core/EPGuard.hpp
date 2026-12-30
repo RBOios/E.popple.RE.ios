@@ -36,7 +36,9 @@ struct GuardMotion {
     // climbing a wall. Keep fractions on the axis that was not blocked.
     void move(int &x,int &y,int vx,int vy,const Floor &floor,const Layout &map) {
         auto can=[&](int nx,int ny) {
-            if(map.third && y<1200) {
+            if(map.third && y<1080) {
+                if(nx<906 || nx>1142 || ny<1040 || ny>=1080)return false;
+            } else if(map.third && y<1200) {
                 if(nx<1152 || nx>1240 || ny<1080 || ny>1127)return false;
             } else if(map.third && (ny<1328 || ny>=1398))return false;
             if(nx<map.view.x+8 || nx>=map.width-8 || ny<0 || ny>map.height-10)return false;

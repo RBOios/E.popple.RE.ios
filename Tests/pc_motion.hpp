@@ -587,19 +587,55 @@ static void checkRoute(Game &game,const char *root) {
                                         hpBefore=h.hp;
                                         std::puts("MAP002 west return, discs, battery, steps, collapse, run and guard OK");
                                     }
-                                    assert(v.tradeAction==1 && !v.candy && !v.complete);
-                                    step(45,EP_HIT);
-                                    assert(v.crossing==12 && game.control.ground==691 && !v.candy);
-                                    step(1,0);
+                                    auto jumpTo=[&](int phase,int z) {
+                                        assert(v.routeJump && !v.tradeAction);
+                                        step(48,EP_JUMP);
+                                        assert(v.crossing==phase && !h.z && game.control.ground==z);
+                                        step(1,0);
+                                    };
+                                    if(v.hasUpperRoute) {
+                                        assert(!v.tradeAction && !v.candy && !v.complete);
+                                        jumpTo(31,605);jumpTo(32,629);jumpTo(33,645);jumpTo(34,691);
+                                        assert(game.units.size()==2 && v.enemies==13 && v.defeated==11);
+                                        step(92,EP_LEFT|EP_TOUCH_MOVE);step(280,EP_HIT);step(20,0);
+                                        assert(v.crossing==35 && v.defeated==13 && h.hp>0);
+                                        assert(!v.routeJump && !v.candy && h.heavy==swap);
+                                        hpBefore=h.hp;
+                                        step(84,EP_LEFT|EP_TOUCH_MOVE);step(18,0);
+                                        jumpTo(12,763);
+                                        std::puts("Upper shelf, landing heights, two guards and candy approach OK");
+                                    } else {
+                                        assert(v.tradeAction==1 && !v.candy && !v.complete);
+                                        step(45,EP_HIT);
+                                        assert(v.crossing==12 && game.control.ground==691 && !v.candy);
+                                        step(1,0);
+                                    }
                                     for(int z:{763,837}) {
+                                        if(v.hasUpperRoute && z==763)continue;
                                         step(48,EP_JUMP);
                                         assert(!h.z && game.control.ground==z);
                                         step(1,0);
                                     }
                                     assert(v.pickupTarget==3);
                                     step(55,EP_HIT);
-                                    assert(v.candy && v.crossing==13 && !h.punch && v.tradeAction==2);
-                                    step(1,0);step(16,EP_HIT);
+                                    assert(v.candy && v.crossing==13 && !h.punch);
+                                    if(v.hasUpperRoute) {
+                                        step(1,0);step(16,EP_HIT);step(1,0);
+                                        assert(v.crossing==13 && v.candy && !v.tradeAction);
+                                        jumpTo(41,763);jumpTo(36,691);
+                                        assert(!v.routeJump && v.candy);
+                                        step(175,right);step(16,0);
+                                        jumpTo(37,645);jumpTo(38,629);jumpTo(39,605);jumpTo(40,572);
+                                        assert(!v.routeJump && !v.tradeAction);
+                                        step(47,EP_DOWN);step(16,0);assert(v.routeJump);
+                                        step(32,EP_JUMP);assert(v.crossing==40 && h.y>1140);
+                                        step(46,0);
+                                        assert(v.candy && h.y==1304 && h.hp==hpBefore && !h.z);
+                                        std::puts("Return on foot, controlled descent and candy retention OK");
+                                    } else {
+                                        assert(v.tradeAction==2);
+                                        step(1,0);step(16,EP_HIT);
+                                    }
                                     assert(v.crossing==14 && h.x==1168 && !h.punch);
                                     step(105,right);
                                     step(1,right|EP_JUMP);step(98,right);
@@ -620,14 +656,34 @@ static void checkRoute(Game &game,const char *root) {
                                     step(38,EP_HIT);
                                     assert(v.specialKey && v.complete==1 && v.crossing==19);
                                     assert(h.hp==hpBefore && h.heavy==swap);
+                                    Bytes firstFrame(EP_HD_W*EP_HD_H*4);
+                                    auto checkStart=[&]() {
+                                        assert(ep_stage_draw(&game,firstFrame.data(),int(firstFrame.size()),0));
+                                        step(1,0);
+                                        assert(ep_stage_draw(&game,firstFrame.data(),int(firstFrame.size()),0));
+                                        assert(h.heavy==swap && !v.complete && !v.picking && !v.candy);
+                                    };
                                     if(v.hasWestRoute) {
-                                        ep_stage_start_west(&game,swap,1);
+                                        ep_stage_start_west(&game,swap,1);checkStart();
                                         assert(v.crossing==28 && !v.bridgeAge && h.heavy==swap && h.hp==8);
-                                        ep_stage_start_west(&game,swap,0);
+                                        ep_stage_start_west(&game,swap,0);checkStart();
                                         assert(v.crossing==20 && !v.specialKey && !v.candy && !v.complete);
                                     }
-                                    ep_stage_start_trade(&game,swap);
+                                    if(v.hasUpperRoute) {
+                                        ep_stage_start_posts(&game,swap);checkStart();
+                                        assert(v.crossing==30 && v.routeJump && h.heavy==swap && !v.candy);
+                                        assert(h.hp==8 && !v.complete && !v.specialKey && !v.tradeAction);
+                                    }
+                                    ep_stage_start_trade(&game,swap);checkStart();
                                     assert(v.crossing==12 && !v.specialKey && !v.candy && !v.complete);
+                                    for(int z:{763,837}) {
+                                        step(1,EP_JUMP);step(39,0);
+                                        assert(game.control.ground==z && !h.z);
+                                    }
+                                    assert(v.pickupTarget==3);
+                                    step(45,EP_HIT);
+                                    assert(v.candy && !v.picking && v.crossing==13);
+                                    std::puts("Checkpoint rendering, direct candy start and pickup OK");
                                     std::puts("MAP002 candy, delivery and special key OK");
                                 }
                             }

@@ -3,6 +3,20 @@ import Foundation
 @main
 struct SessionLogTest {
     static func main() throws {
+        // The former entries[index] lookup crashed on menu IDs 10 and 11.
+        for id in 0...12 {
+            guard let point = StartPoint(rawValue: id) else { fatalError("Missing start point") }
+            precondition(point.isStage == (id != 1 && id != 2))
+            for far in [false, true] {
+                precondition(!point.logEntry(farBank: far).isEmpty)
+            }
+        }
+        precondition(StartPoint(rawValue: 10)?.logEntry(farBank: false) == "MAP002 사탕부터 시작")
+        precondition(StartPoint(rawValue: 11)?.logEntry(farBank: false) == "MAP002 서쪽 길부터 시작")
+        precondition(StartPoint(rawValue: 11)?.logEntry(farBank: true) == "MAP002 무너지는 다리부터 시작")
+        precondition(StartPoint(rawValue: 12)?.logEntry(farBank: false) == "MAP002 윗길부터 시작")
+        precondition(StartPoint(rawValue: -1) == nil && StartPoint(rawValue: Int.max) == nil)
+        print("Start point IDs and retry labels passed")
         let fm = FileManager.default
         let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try fm.createDirectory(at: root, withIntermediateDirectories: false)

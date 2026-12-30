@@ -1,5 +1,33 @@
 import Foundation
 
+// Keep the controller IDs stable. Dispatch and logging both switch on this
+// type so a new checkpoint cannot silently outgrow a separate name array.
+enum StartPoint: Int, CaseIterable {
+    case first = 0, solo = 1, pair = 2, next = 3, lift = 4, north = 5
+    case returnPath = 6, crossing = 7, rewards = 8, island = 9
+    case candy = 10, west = 11, posts = 12
+
+    var isStage: Bool { self != .solo && self != .pair }
+
+    func logEntry(farBank: Bool) -> String {
+        switch self {
+        case .first: return "MAP000 시작"
+        case .solo: return "1인 연습 시작"
+        case .pair: return "2인 연습 시작"
+        case .next: return "MAP001 바로 시작"
+        case .lift: return "MAP001 리프트 위에서 시작"
+        case .north: return "MAP001 북쪽 전투 시작"
+        case .returnPath: return "MAP001 열쇠 획득 후 시작"
+        case .crossing: return farBank ? "MAP002 두 번째 발판 시작" : "MAP002 첫 전투 시작"
+        case .rewards: return "MAP002 아이템부터 시작"
+        case .island: return "MAP002 디스크 전투 후 시작"
+        case .candy: return "MAP002 사탕부터 시작"
+        case .west: return farBank ? "MAP002 무너지는 다리부터 시작" : "MAP002 서쪽 길부터 시작"
+        case .posts: return "MAP002 윗길부터 시작"
+        }
+    }
+}
+
 /// One writer per app process. Scene changes and view creation never reset the file.
 final class SessionLog {
     static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"

@@ -63,6 +63,11 @@ struct Control {
                     if(px<540 || px>711 || py<1240 || py>=1288 || z!=452)return false;
                 } else if(t.crossing==28) {
                     if(x/256<990 || x/256>1208 || y/256!=1116 || z!=572)return false;
+                } else if(t.crossing>=34 && t.crossing<=36) {
+                    int px=x/256,py=y/256;
+                    if(px<906 || px>1142 || py<1040 || py>=1080 || z<691 || z>695)return false;
+                } else if(t.crossing==40) {
+                    if(x/256<1152 || x/256>1216 || y/256<1088 || y/256>1139 || z!=572)return false;
                 } else if(t.crossing>=29) {
                     if(x/256<1152 || x/256>1240 || y/256<1080 || y/256>1127 || z!=572)return false;
                 } else if(t.islandPath()) {

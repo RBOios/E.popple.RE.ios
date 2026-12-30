@@ -192,6 +192,10 @@ private final class PracticeSession: ObservableObject {
     var canRetryUpper: Bool { inStage && (state.upper != 0 || state.mapIndex == 2) && (state.complete <= 0 || state.crossing == 11 || state.crossing == 19) }
     func restart() {
         if canRetryUpper {
+            if state.hasUpperRoute == 1 && state.crossing >= 30 {
+                begin(state.crossing >= 36 ? 10 : 12, heavy: state.hero.heavy)
+                return
+            }
             if state.hasWestRoute == 1 && state.crossing >= 20 {
                 begin(11, heavy: state.hero.heavy, farBank: state.crossing >= 28)
                 return
@@ -218,41 +222,48 @@ private final class PracticeSession: ObservableObject {
         else { begin(selected) }
     }
     func begin(_ index: Int, heavy: Int32 = 0, farBank: Bool = false) {
-        selected = index
-        let players = index == 2 ? 2 : 1
-        let stageMode = index == 0 || (3...11).contains(index)
-        if stageMode {
-            guard let stage = stage else {
-                notice = ready ? loadingError : "첫 맵을 준비하고 있습니다."
-                return
-            }
-            if index == 11 { ep_stage_start_west(stage.engine, heavy, farBank ? 1 : 0) }
-            else if index == 10 { ep_stage_start_trade(stage.engine, heavy) }
-            else if index == 9 { ep_stage_start_island(stage.engine, heavy) }
-            else if index == 8 { ep_stage_start_rewards(stage.engine, heavy) }
-            else if index == 7 { ep_stage_start_crossing(stage.engine, heavy, farBank ? 1 : 0) }
-            else if index == 6 { ep_stage_start_return(stage.engine, heavy) }
-            else if index == 5 { ep_stage_start_north(stage.engine, heavy) }
-            else if index == 4 { ep_stage_start_upper(stage.engine, heavy) }
-            else if index == 3 { ep_stage_start_next(stage.engine) }
-            else { ep_stage_reset(stage.engine) }
+        guard let point = StartPoint(rawValue: index) else {
+            SessionLog.record("시작 위치 오류 · " + String(index))
+            notice = "시작 위치를 다시 선택하세요."
+            return
         }
-        inStage = stageMode
+        let players = point == .pair ? 2 : 1
         guard players != 2 || padCount > 0 else {
             SessionLog.record("2인 연습 시작 불가 · 게임패드 없음")
             notice = "둘이서 연습하려면 게임패드를 한 대 이상 연결하세요."
             return
         }
+        if point.isStage {
+            guard let stage = stage else {
+                notice = ready ? loadingError : "첫 맵을 준비하고 있습니다."
+                return
+            }
+            SessionLog.record(point.logEntry(farBank: farBank))
+            switch point {
+            case .first: ep_stage_reset(stage.engine)
+            case .next: ep_stage_start_next(stage.engine)
+            case .lift: ep_stage_start_upper(stage.engine, heavy)
+            case .north: ep_stage_start_north(stage.engine, heavy)
+            case .returnPath: ep_stage_start_return(stage.engine, heavy)
+            case .crossing: ep_stage_start_crossing(stage.engine, heavy, farBank ? 1 : 0)
+            case .rewards: ep_stage_start_rewards(stage.engine, heavy)
+            case .island: ep_stage_start_island(stage.engine, heavy)
+            case .candy: ep_stage_start_trade(stage.engine, heavy)
+            case .west: ep_stage_start_west(stage.engine, heavy, farBank ? 1 : 0)
+            case .posts: ep_stage_start_posts(stage.engine, heavy)
+            case .solo, .pair: return
+            }
+        } else {
+            SessionLog.record(point.logEntry(farBank: farBank))
+        }
+        selected = index
+        inStage = point.isStage
         pending = []
         buttons = []
         touchRun.cancelGesture()
-        let bank = farBank ? "MAP002 두 번째 발판 시작" : "MAP002 첫 전투 시작"
-        let entries = ["MAP000 시작", "", "", "MAP001 바로 시작", "MAP001 리프트 위 시작",
-                       "MAP001 북쪽 전투 시작", "MAP001 열쇠 획득 후 시작", bank, "MAP002 아이템부터 시작", "MAP002 디스크 전투 후 시작"]
-        let entry = entries[index]
-        SessionLog.record(inStage ? entry : "\(players)인 연습 시작")
         ep_practice_begin(&game, Int32(players))
         render()
+        if inStage { SessionLog.record("첫 화면 처리 완료 · " + mapTitle) }
         startMusic()
         resume()
         sound("SELECT2")
@@ -371,6 +382,7 @@ private final class PracticeSession: ObservableObject {
                     (state.hasNext == 1 ? [0, 3, 4, 1, 2] : [0, 1, 2])
                 if state.hasWestRoute == 1, let i = order.firstIndex(of: 10) {
                     order.insert(11, at: i)
+                    if state.hasUpperRoute == 1 { order.insert(12, at: i + 1) }
                 }
                 let pos = order.firstIndex(of: selected) ?? 0
                 selected = order[(pos + (pressed.contains(.up) ? order.count - 1 : 1)) % order.count]
@@ -441,6 +453,7 @@ private final class PracticeSession: ObservableObject {
             }
             if events & UInt32(EP_STAGE_AMBUSH) != 0 {
                 switch stage.map({ ep_stage_state($0.engine).crossing }) ?? 0 {
+                case 34: SessionLog.record("MAP002 · 윗길 전투 진입")
                 case 29: SessionLog.record("MAP002 · 무너지는 다리 통과")
                 case 21: SessionLog.record("MAP002 · 서쪽 디스크 전투")
                 case 7: SessionLog.record("MAP002 · 디스크 전투")
@@ -591,6 +604,9 @@ struct PracticeView: View {
                         if session.state.hasWestRoute == 1 {
                             choice(11, "MAP002 서쪽 길부터 시작", "arrow.left.circle.fill")
                         }
+                        if session.state.hasUpperRoute == 1 {
+                            choice(12, "MAP002 윗길부터 시작", "arrow.up.left.circle.fill")
+                        }
                         if session.state.hasTrade == 1 {
                             choice(10, "MAP002 사탕부터 시작", "gift.fill")
                         }
@@ -717,6 +733,7 @@ struct PracticeView: View {
         if graphics == nil { return "기본 화면입니다. 홈에서 HD 자료를 연결할 수 있습니다." }
         if !session.ready { return "MAP000 HD 그래픽을 준비하고 있습니다." }
         if session.stage == nil { return "홈에서 HD 자료를 확인하세요." }
+        if session.state.hasUpperRoute == 1 { return "HD 0.8.1 연결됨  ·  윗길에서 사탕을 구해 아이에게 돌아갈 수 있어요." }
         if session.state.hasWestRoute == 1 { return "HD 0.8.0 연결됨  ·  첫 대화 후 서쪽 길과 무너지는 다리를 지나 사탕을 구할 수 있어요." }
         if session.state.hasTrade == 1 { return "HD 0.7.9 연결됨  ·  MAP002 사탕 교환과 특수 열쇠 획득까지 진행할 수 있어요." }
         if session.state.hasIsland == 1 { return "HD 0.7.8 연결됨  ·  MAP002 징검다리와 아이의 첫 대화까지 진행할 수 있어요." }
@@ -810,6 +827,7 @@ struct PracticeView: View {
                     return hero.x < 1280 ? "← 디스크 전투 지점으로 이동" : "← 왼쪽 끝에서 A로 점프"
                 case 12, 13:
                     if session.state.picking != 0 { return "막대사탕 줍는 중" }
+                    if session.state.hasUpperRoute == 1 && session.state.candy == 1 { return "사탕 획득  ·  A로 한 단씩 내려가세요" }
                     if session.state.candy == 1 { return "막대사탕 획득  ·  X로 징검다리까지 바로 이동" }
                     return session.state.pickupTarget == 3 ? "X로 막대사탕 줍기" : "A를 한 번씩 눌러 기둥 두 단 오르기"
                 case 17: return "아이가 선물을 꺼내고 있어요"
@@ -841,7 +859,26 @@ struct PracticeView: View {
                     if session.state.bridgeAge > 0 { return "→ 멈추지 말고 달리세요!" }
                     return "→ 달리기 버튼을 누른 채 다리를 건너세요"
                 case 29: return "다리 건너편 경비와 높이를 맞춰 X로 공격"
-                case 30: return "X로 사탕 기둥까지 바로 이동  ·  남은 경로 생략"
+                case 30:
+                    if session.state.hasUpperRoute == 0 { return "X로 사탕 기둥까지 바로 이동  ·  남은 경로 생략" }
+                    if hero.x > 1208 { return "← 왼쪽 기둥 앞으로 이동하세요" }
+                    if hero.y > 1112 { return "↑ 기둥 가까이 이동하세요" }
+                    return "A로 금색 표시가 있는 기둥에 오르세요"
+                case 31, 32: return "A로 기둥을 한 단씩 올라가세요"
+                case 33: return "A로 왼쪽 윗길에 올라가세요"
+                case 34: return "← 왼쪽으로 이동해 적 두 마리를 X로 처치하세요"
+                case 35:
+                    if hero.x > 979 { return "← 왼쪽 사탕 기둥으로 이동하세요" }
+                    if hero.x < 915 { return "→ 오른쪽 사탕 기둥으로 이동하세요" }
+                    if hero.y > 1064 { return "↑ 기둥에 조금 더 가까이 가세요" }
+                    return "A로 사탕 기둥에 올라가세요"
+                case 36:
+                    return hero.x < 1096 ? "→ 오른쪽 끝의 기둥으로 돌아가세요" : "A로 오른쪽 기둥에 내려가세요"
+                case 37, 38, 39: return "A로 기둥을 한 단씩 내려가세요"
+                case 40:
+                    if hero.y < 1116 { return "↓ 발판 아래쪽 가장자리로 이동하세요" }
+                    return "A로 징검다리 앞까지 뛰어내리세요"
+                case 41: return "A로 윗길에 내려선 뒤 오른쪽으로 이동하세요"
                 default: break
                 }
                 if session.state.guide == Int32(EP_GUIDE_DESCEND) { return "↓ 아래로 살짝 내려오세요" }
@@ -937,7 +974,7 @@ struct PracticeView: View {
                 action(.b, "교대", .pink, pad.diameter).offset(y: -radius)
                 runButton(pad).offset(x: -radius)
                 action(.x, attackLabel, .mint, pad.diameter).offset(x: radius)
-                action(.a, session.inStage && session.state.dialogue != 0 ? "다음" : "점프", amber, pad.diameter).offset(y: radius)
+                action(.a, jumpLabel, amber, pad.diameter).offset(y: radius)
             }
             .frame(width: pad.side, height: pad.side)
         } else {
@@ -945,7 +982,7 @@ struct PracticeView: View {
             let d: CGFloat = max(44, size * 0.46)
             ZStack {
                 action(.x, attackLabel, .mint, d, halo: 0).offset(x: -size*0.25)
-                action(.a, session.inStage && session.state.dialogue != 0 ? "다음" : "점프", amber, d, halo: 0).offset(x: size*0.24, y: size*0.245)
+                action(.a, jumpLabel, amber, d, halo: 0).offset(x: size*0.24, y: size*0.245)
                 if session.game.players == 1 {
                     action(.b, "교대", .pink, d, halo: 0).offset(x: size*0.24, y: -size*0.245)
                 }
@@ -988,6 +1025,14 @@ struct PracticeView: View {
         .accessibilityHint("누른 채 좌우로 이동하세요. 점프 버튼으로 밀면 뛰어오릅니다.")
     }
 
+    private var jumpLabel: String {
+        if !session.inStage { return "점프" }
+        if session.state.dialogue != 0 { return "다음" }
+        if session.state.routeJump != 0 {
+            return session.state.candy == 1 ? "내리기" : "오르기"
+        }
+        return "점프"
+    }
     private var attackLabel: String {
         if session.inStage && session.state.dialogue != 0 { return "대화" }
         if session.inStage && session.state.picking != 0 { return "줍는 중" }
@@ -1028,6 +1073,9 @@ struct PracticeView: View {
     }
 
     private var retryLabel: String {
+        if session.state.hasUpperRoute == 1 && session.state.crossing >= 30 {
+            return session.state.crossing >= 36 ? "사탕 기둥부터 재도전" : "윗길부터 재도전"
+        }
         if session.state.hasWestRoute == 1 && session.state.crossing >= 20 {
             return session.state.crossing >= 28 ? "무너지는 다리부터 재도전" : "서쪽 길부터 재도전"
         }

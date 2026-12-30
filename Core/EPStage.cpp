@@ -330,6 +330,9 @@ struct Game {
         view.hasIsland=pack && pack->island;
         view.hasTrade=pack && pack->trade;
         view.hasWestRoute=pack && pack->westRoute;
+        view.hasUpperRoute=view.hasWestRoute && pack->upperStrip.w!=0;
+        view.routeJump=view.hasUpperRoute && !control.airborne() && !view.picking &&
+                       !view.hero.punch && !damageTimer && routeLanding().next!=0;
         view.tradeAction=tradeAction();
         view.mapIndex=layout.third?2:int(layout.second);
         view.pickupTarget=pickupTarget();
@@ -342,6 +345,8 @@ struct Game {
     int project(int x,int y) const {
         if(!view.hasFloor) return y;
         int z=detailed()?terrain(layout.width).height(x,y):floor.heightAt(x,y,layout);
+        // MAP002's upper shelf is above the old 360-unit projection cap.
+        if(layout.third && view.hasUpperRoute && z>=691 && z<=837)return y+floor.base-z;
         return y+std::clamp(floor.base-z,-360,160);
     }
     // Provisional corridor when the release contains no standalone FLOOR0.DAT.
@@ -574,8 +579,7 @@ struct Game {
         control.ground=motion.ground=terrain(layout.width).support(1168,1304);
         sync();
     }
-    // The connecting rooms are not playable yet. Jump between checkpoints
-    // only on an explicit press, preserving the hero, HP and other items.
+    // Title shortcut and explicit links for packs before 0.8.1.
     void candyCheckpoint(bool returning) {
         auto &h=view.hero;
         control=Control{};
@@ -591,8 +595,8 @@ struct Game {
     int tradeAction() const {
         if(!view.hasTrade || control.airborne() || view.picking || view.complete)return 0;
         auto &h=view.hero;
-        if((view.crossing==11 && !view.hasWestRoute && h.x<=1232) || view.crossing==30)return 1;
-        if(view.crossing==13 && view.candy)return 2;
+        if((view.crossing==11 && !view.hasWestRoute && h.x<=1232) || (view.crossing==30 && !view.hasUpperRoute))return 1;
+        if(view.crossing==13 && view.candy && !view.hasUpperRoute)return 2;
         if(view.crossing==14 && view.candy && h.x>=1392 && h.x<floor.cols*8 &&
            h.y>=0 && h.y<floor.rows*8) {
             // ItemSelectScreen uses KeyDisk 0x3d on warp attribute 8.
@@ -600,6 +604,90 @@ struct Game {
             if((floor.data[cell+6]>>2)==8)return 3;
         }
         return 0;
+    }
+    void startPosts(bool heavy) {
+        startIsland(heavy);
+        view.crossing=30;view.enemies=view.defeated=11;view.bridgeAge=45;
+        auto &h=view.hero;
+        h.x=1180;h.y=1102;h.face=-1;
+        control.ground=motion.ground=terrain(layout.width).support(h.x,h.y);
+        camera={1000,706,266,40};
+        sync();
+    }
+    struct Landing {Point at;int height,next;};
+    Landing routeLanding() const {
+        auto &h=view.hero;
+        switch(view.crossing) {
+        case 30: if(h.x<=1208 && h.y<=1112)return {{1172,1070},605,31};break;
+        case 31: return {{1172,1054},629,32};
+        case 32: return {{1172,1038},645,33};
+        case 33: return {{1122,1056},691,34};
+        case 35: if(std::abs(h.x-947)<=32 && h.y<=1064)return {{947,1024},763,12};break;
+        case 12:
+            if(control.ground==691)return {{947,1024},763,12};
+            if(control.ground==763)return {{947,1010},837,12};
+            break;
+        case 13: return {{947,1024},763,41};
+        case 41: return {{947,1044},691,36};
+        case 36: if(h.x>=1096)return {{1172,1038},645,37};break;
+        case 37: return {{1172,1054},629,38};
+        case 38: return {{1172,1070},605,39};
+        case 39: return {{1172,1100},572,40};
+        case 40: if(h.y>=1116)return {{1168,1304},407,14};break;
+        }
+        return {};
+    }
+    Landing destination{};
+    // Each press starts one assisted jump. Latch the target until landing
+    // so moving out of the activation area cannot cancel a descent.
+    unsigned routeStep(unsigned edge) {
+        auto &h=view.hero;
+        unsigned ev=0;
+        if(view.routeJump && (edge&EP_JUMP)) {
+            destination=routeLanding();
+            auto p=destination.at;
+            if(terrain(layout.width).support(p.x,p.y)!=destination.height)return 0;
+            control.interrupt(h);control.launch={h.x,h.y};
+            control.enter(Control::Action::Vault);control.rx=control.ry=0;
+            if(p.x!=h.x)h.face=p.x>h.x?1:-1;
+            ev=EP_SOUND_JUMP;
+        }
+        if(control.state==Control::Action::Vault) {
+            auto p=destination.at;
+            bool drop=destination.next==14;
+            int length=drop?64:32;
+            control.frame=pack->moves[h.heavy].jump[control.age*32/length];
+            int n=++control.age;
+            h.x=control.launch.x+(p.x-control.launch.x)*n/length;
+            h.y=control.launch.y+(p.y-control.launch.y)*n/length;
+            h.z=(destination.height-control.ground)*n/length+n*(length-n)/(drop?22:6);
+            if(n==length) {
+                control.land(h,destination.height,false);motion.ground=control.ground;
+                view.crossing=destination.next;
+                if(view.crossing==12)h.face=1;
+                if(view.crossing==34) {
+                    // createObjects2 places a pair of Trans1 on the upper shelf.
+                    units.clear();view.enemies=view.defeated+2;
+                    for(Point pos:{Point{917,1043},Point{909,1061}}) {
+                        units.push_back({Kind::Trans,pos.x,pos.y,4,4});
+                        auto &e=units.back();e.guard.configure(e.type,e.x);
+                        e.guard.speedX=128;e.guard.speedY=64;e.face=1;
+                    }
+                    ev|=EP_STAGE_AMBUSH;
+                }
+                if(view.crossing==14) {
+                    h.face=1;camera={1008,1073,268,18};
+                    view.bridgeAge=0;ev|=EP_SOUND_PICK;
+                }
+            }
+        } else control.frame=view.tick%(h.heavy?29:61);
+        camera.x+=std::clamp(h.x-160-camera.x,-5,5);
+        camera.y+=std::clamp(heroY()-h.z-124-camera.y,-10,10);
+        camera.x=std::clamp(camera.x,704,1088);
+        camera.y=std::clamp(camera.y,288,1224);
+        camera.backY=std::max(18,98-camera.y/12);
+        sync();
+        return ev;
     }
     unsigned climbCandy(unsigned edge) {
         // Two assisted jumps up the narrow posts beneath the lollipop.
@@ -798,6 +886,10 @@ struct Game {
     }
     unsigned westTick() {
         auto &h=view.hero;
+        if(view.crossing==34 && view.defeated==view.enemies && !control.airborne()) {
+            view.crossing=35;control.interrupt(h);units.clear();pickupHeld=true;
+            return EP_SOUND_PICK;
+        }
         if(view.crossing==21 && view.defeated==10 && !control.airborne()) {
             view.crossing=22;control.interrupt(h);units.clear();
             pickupHeld=true;
@@ -994,6 +1086,11 @@ struct Game {
                 return EP_SOUND_PICK;
             }
         }
+        if(view.hasUpperRoute && (view.crossing==12 || view.crossing==13 ||
+           view.crossing==41 || (view.crossing>=31 && view.crossing<=33) ||
+           (view.crossing>=37 && view.crossing<=39) ||
+           (view.crossing>=30 && control.state==Control::Action::Vault) ||
+           (view.routeJump && (edge&EP_JUMP))))return routeStep(edge);
         if(view.crossing==12 || view.crossing==13)return climbCandy(edge);
         if(view.crossing==28 && h.z<0 && !control.airborne()) {
             if(++view.bridgeAge>=60)resetBridge();
@@ -1267,7 +1364,10 @@ struct Game {
                 camera.y+=std::clamp(target-camera.y,-5,5);
                 camera.backY=std::max(18,98-camera.y/12);
             }
-            if(view.crossing>=20) {
+            if(view.hasUpperRoute && view.crossing>=30) {
+                camera.x=std::clamp(camera.x,704,1088);
+                camera.y=std::clamp(camera.y,288,1224);
+            } else if(view.crossing>=20) {
                 camera.x=std::clamp(camera.x,384,1088);
                 camera.y=std::clamp(camera.y,672,1224);
             } else camera.y=std::clamp(camera.y,1024,1224);
@@ -1420,11 +1520,13 @@ struct HDView:PixelCanvas {
         std::memset(pixels,255,W*H*4);
         blit(g.layout.third?pack.entrySky:pack.sky,-2*g.camera.backX,-2*g.camera.backY);
         bool climbing=g.view.crossing==12 || g.view.crossing==13;
-        if(climbing)blit(pack.candyMap,0,2*(300-cy));
+        bool upper=g.view.hasUpperRoute && (climbing || g.view.crossing>=30);
+        if(climbing && !upper)blit(pack.candyMap,0,2*(300-cy));
         else if(g.layout.third)blit(pack.entry,-2*cx,2*(1024-cy));
         else blit(pack.map,-2*cx,-2*cy);
         bool cover=g.view.passage && g.view.hero.y<g.view.gateY;
-        if(g.view.crossing>=20 && cy<1024)
+        if(upper && cy<672)blit(pack.upperStrip,2*(704-cx),2*(288-cy));
+        if((upper || g.view.crossing>=20) && cy<1024)
             blit(pack.westStrip,2*(384-cx),2*(672-cy));
         if(pack.linked() && !cover)drawGate();
         if(g.layout.second && !g.layout.third)entrance();
@@ -1540,9 +1642,16 @@ struct HDView:PixelCanvas {
             return;
         }
         if(g.layout.third && pack.island && cx>1200 && g.view.crossing<20)islandEvent();
-        if(g.view.crossing==12 && !g.view.candy) {
+        if(g.view.routeJump && g.view.crossing!=12 && g.view.crossing!=13) {
+            auto goal=g.routeLanding();
+            int x=2*(goal.at.x-cx),y=2*(goal.at.y+300-goal.height-cy);
+            if(y>H-8)y=H-10;
+            oval(x,y,20,6,gold);oval(x,y,16,4,ink);
+            glint(x,y-22-t/6%4,6,gold);
+        }
+        if((g.view.crossing==12 || upper) && !g.view.candy) {
             // Shift the visible pickup to the hand when the hero covers it.
-            int x=2*(947-cx)+(g.control.ground==837?49:0);
+            int x=2*(947-cx)+(g.control.ground==837?49*h.face:0);
             int y=2*(473-cy)-(g.control.ground==837?25:0);
             for(auto &p:pack.items.frames.at(1377+t/3%28))
                 blit(pack.items.images.at(p.id),x+2*p.x,y+2*p.y);
@@ -1912,6 +2021,11 @@ void ep_stage_start_next(void *handle) {
     g.reset();
     g.arrive();
     g.sync();
+}
+void ep_stage_start_posts(void *handle,int heavy) {
+    if(!handle)return;
+    auto &g=*static_cast<ep::Game*>(handle);
+    if(g.view.hasUpperRoute)g.startPosts(heavy!=0);
 }
 void ep_stage_start_west(void *handle,int heavy,int atBridge) {
     if(!handle)return;
