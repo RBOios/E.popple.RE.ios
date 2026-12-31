@@ -140,7 +140,9 @@ struct Source {
         auto p=read(paths.art()+name+".png",32*1024*1024);
         auto [sw,sh]=dimensions(p);
         if(w) {
-            require(w==1792 ? (sw==3584 && sh==3072) : w==768 ? (sw==1536 && sh==2304) : w==1408 ? (sw==2816 && sh==2*h) : w==2048 ? (sw==4096 && sh==1408) : w==640 ? (sw==1280 && sh==1600) : w==3584 ? (sw==7168 && sh==1600) : w==2688 ? (sw==5376 && sh==1600) : w==1920 ? (sw==3840 && sh==1600) : w==1280 ? (sw==2560 && sh==1600) : w==6400 ? (sw==12800 && sh==4800) : (sw==3840 && sh==2546),formatError);
+            if(w==960 && h==800)require(sw==1920 && sh==1600,formatError);
+            else if(w==1312 && h==960)require(sw==656 && sh==480,formatError);
+            else require(w==1792 ? (sw==3584 && sh==3072) : w==768 ? (sw==1536 && sh==2304) : w==1408 ? (sw==2816 && sh==2*h) : w==2048 ? (sw==4096 && sh==1408) : w==640 ? (sw==1280 && sh==1600) : w==3584 ? (sw==7168 && sh==1600) : w==2688 ? (sw==5376 && sh==1600) : w==1920 ? (sw==3840 && sh==1600) : w==1280 ? (sw==2560 && sh==1600) : w==6400 ? (sw==12800 && sh==4800) : (sw==3840 && sh==2546),formatError);
         } else if(crop.x) {
             require(sw==1920 && sh==1080 && crop.x<=sw && crop.y<=sh &&
                     crop.x>0 && crop.y>0 && crop.x%12==0 && crop.y%12==0,formatError);
@@ -533,7 +535,29 @@ struct Pack {
     std::array<Image,6> stairs;
     bool extended() const {return moves[0].extra.enabled();}
     bool stageEnemies=false;
-    Bank cast[9];
+    Bank cast[10];
+    Image bossMap,bossSky;
+    std::array<Image,6> cans;
+    Layout bossLayout;
+    Floor bossFloor;
+    void loadBoss1(Source &src) {
+        auto data=src.read(src.paths.raw()+"da5/MAPBOSS1.DAT",1504);
+        require(data.size()==1504 && word(data,0)==30 && word(data,2)==25,formatError);
+        bossFloor.load(src.read(src.paths.raw()+"da5/FLOORBS1.DAT",21012));
+        require(bossFloor.cols==60 && bossFloor.rows==50 && bossFloor.base==300,formatError);
+        src.remaining+=16*1024*1024;
+        bossMap=src.image("stage-maps/MAPBOSS1",960,800);
+        bossSky=src.image("backdrops/masters/BSWBACK1",1312,960);
+        for(int i=0;i<6;++i)cans[i]=src.image("objects/B1BADAK1/009"+std::to_string(i));
+        for(int offset:{0,1100}) {
+            cast[9].add(offset,offset+35);cast[9].add(offset+37,offset+70);
+            cast[9].add(offset+209,offset+245);cast[9].add(offset+247,offset+262);
+            cast[9].add(offset+264,offset+286);cast[9].add(offset+288,offset+345);
+            cast[9].add(offset+448,offset+562);
+        }
+        cast[9].add(592,659);
+        cast[9].load(src,"HDDBOSS");
+    }
     bool crossing=false;
     bool north=false;
     Motion moves[2];
@@ -569,8 +593,16 @@ struct Pack {
                        "FANLV1X/0115","FANLV1X/0267"})
             pickupFrames=pickupFrames && src.has(src.paths.art()+"characters/"+part+".png");
         if(pickupFrames)for(int i:{0,1})cast[i].add(846,862);
+        bool boss=src.has(src.paths.art()+"stage-maps/MAPBOSS1.png");
+        if(boss) {
+            cast[0].add(2104,2210);cast[1].add(2097,2197);
+        }
         for(int i=0;i<5;++i)cast[i].load(src,names[i]);
         loadEntrance(src);
+        if(boss) {
+            require(terminalMap.w!=0,formatError);
+            loadBoss1(src);
+        }
     }
 };
 }

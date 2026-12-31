@@ -120,6 +120,10 @@ struct Game {
     int pickupAge=0;
     bool pickupHeld=false;
     static constexpr Point energySpot{670,1350},mineSpot{700,1360};
+    void swapBoss() {
+        std::swap(layout,pack->bossLayout);
+        std::swap(floor,pack->bossFloor);
+    }
     void swapEntry() {
         std::swap(layout,pack->entryLayout);
         std::swap(floor,pack->entryFloor);
@@ -246,6 +250,7 @@ struct Game {
         reset();
     }
     void reset() {
+        if(view.bossPhase)swapBoss();
         if(layout.third)swapEntry();
         if(layout.second)swapMap();
         resetRollers();
@@ -378,7 +383,8 @@ struct Game {
             }
         }
         view.tradeAction=tradeAction();
-        view.mapIndex=layout.third?2:int(layout.second);
+        view.hasBoss1=view.hasTerminal && pack->bossMap.w!=0;
+        view.mapIndex=view.bossPhase?5:layout.third?2:int(layout.second);
         view.pickupTarget=pickupTarget();
         view.guide=upperGuide().hint;
         view.stageEnemies=pack && pack->stageEnemies;
@@ -476,6 +482,14 @@ struct Game {
         const bool arriving=view.passage==2 || view.passage==4;
         ++passAge;
         door=std::clamp(passAge/2,0,24);
+        if(view.passage==5) {
+            int n=std::clamp(passAge-48,0,30);
+            h.y=walkFrom.y-9*n/30;
+            control.frame=n>0 && n<30?(h.heavy?75:93)+n:0;
+            if(passAge>78)door=102-passAge;
+            if(passAge>=102) {arriveBoss();return EP_BOSS_ARRIVE;}
+            return 0;
+        }
         if(passAge>48) {
             int step=std::min(30,passAge-48);
             Point to=layout.third?(h.heavy?Point{138,1376}:Point{128,1376}):arriving?(h.heavy?Point{48,1129}:Point{73,1122}):
@@ -900,7 +914,7 @@ struct Game {
                 if(view.crossing==12)h.face=1;
                 if(view.crossing==83) {terminalBattle();ev|=EP_STAGE_AMBUSH;}
                 if(view.crossing==89)bladeClock=0;
-                if(view.crossing==98) {view.complete=1;ev|=EP_SOUND_PICK;}
+                if(view.crossing==98) {view.complete=!view.hasBoss1;ev|=EP_SOUND_PICK;}
                 if(view.crossing==64 || view.crossing==73) {
                     diskWave(view.crossing);ev|=EP_STAGE_AMBUSH;
                 }
@@ -1302,6 +1316,159 @@ struct Game {
         }
         return 0;
     }
+    // MAPBOSS1 uses the PC arena, body parts and 120 HP. The native combat
+    // clock is independent of the MAP002 checkpoints and the enemy counter.
+    struct Boss {
+        int x=340,y=306,z=0,face=-1,frame=0,age=0;
+        int rounds=0,hits=0,flash=0,shaking=0;
+        int targetX=0,targetY=0,startX=0,startY=0;
+        bool broken=false,connected=false;
+    } boss;
+    void arriveBoss() {
+        auto &h=view.hero;
+        swapBoss();
+        boss=Boss{};units.clear();
+        Point p=h.heavy?layout.max:layout.min;
+        h={p.x,p.y,450,1,h.heavy,0,0,h.hp,0};
+        control=Control{};motion=MotionState{};
+        control.ground=motion.ground=terrain(456).support(p.x,p.y);
+        control.frame=pack->moves[h.heavy].jump[20];
+        view.crossing=view.passage=view.phase=view.defeated=view.liftHeight=0;
+        view.gateX=view.gateY=view.bridgeAge=view.pickupNotice=0;
+        view.mapWidth=layout.width;view.mapHeight=layout.height;
+        view.bossPhase=1;view.bossHP=120;view.enemies=1;
+        pickupHeld=false;damageTimer=door=passAge=0;
+        camera={0,118,16,90};
+    }
+    void bossAction(int next) {
+        view.bossPhase=next;
+        boss.age=0;boss.connected=false;
+    }
+    unsigned bossTick(unsigned input,unsigned edge) {
+        auto &h=view.hero;
+        auto &b=boss;
+        unsigned ev=0;
+        int n=b.age++;
+        int phase=view.bossPhase;
+        if(b.flash)--b.flash;
+        if(b.shaking)--b.shaking;
+        if(h.hurt)--h.hurt;
+        if(damageTimer)--damageTimer;
+        if(phase==1) {
+            h.z=std::max(0,450-n*n/5);
+            if(!h.z)control.frame=0;
+            if(n==48)ev|=EP_BOSS_SLAM;
+            if(n>=64)bossAction(2);
+            return ev;
+        }
+        if(phase==7) {
+            b.frame=1388+std::min(57,n);
+            if(n>=54)control.frame=h.heavy?2097+std::min(100,n-54):2104+std::min(106,n-54);
+            if(n>=176)view.complete=1;
+            return 0;
+        }
+        if((edge&EP_SWAP) && !control.airborne() && !damageTimer) {
+            control.interrupt(h);h.heavy^=1;ev|=EP_SOUND_SWAP;
+        }
+        int dx=!!(input&EP_RIGHT)-!!(input&EP_LEFT);
+        int dy=!!(input&EP_DOWN)-!!(input&EP_UP);
+        if(!control.airborne() && (input&EP_HIT) && std::abs(b.x-h.x)<67 &&
+           b.x!=h.x && !h.punch)h.face=sign(b.x-h.x);
+        if(!control.airborne() && std::abs(b.y-h.y)<20 && std::abs(b.x-h.x)<34 &&
+           dx==sign(b.x-h.x) && !b.z)dx=0;
+        if(!damageTimer || control.airborne()) {
+            bool running=control.running();
+            ev|=control.step(h,terrain(455),pack->moves[h.heavy],camera,
+                             damageTimer?0:dx,damageTimer?0:dy,damageTimer?0:input,damageTimer?0:edge);
+            if(!running && control.running())++view.runs;
+            if(ev&EP_STAGE_RUN) {
+                if(control.longHop)++view.longJumps;else ++view.shortJumps;
+            }
+            if(ev&EP_SOUND_SWING)b.hits=0;
+            motion.ground=control.ground;
+        }
+        int gap=std::abs(h.x-b.x),depth=std::abs(h.y-b.y);
+        if(!damageTimer && control.active && !b.hits && phase!=6 && depth<=21 &&
+           gap<=((h.heavy || control.airborne())?63:55) && (b.x-h.x)*h.face>=-8 &&
+           h.z-b.z<68 && b.z-h.z<38) {
+            control.confirm(h);b.hits=1;b.flash=9;
+            int damage=3+2*control.damage+(phase==5?3:0);
+            view.bossHP=std::max(0,view.bossHP-damage);
+            ev|=EP_SOUND_HIT;
+            if(control.chain>=3)ev|=EP_STAGE_HEAVY;
+            if(!view.bossHP) {
+                view.defeated=1;bossAction(7);b.z=0;b.frame=1388;
+                h.z=0;control=Control{};h.punch=h.walk=0;
+                control.ground=motion.ground=terrain(455).support(h.x,h.y);
+                return ev|EP_BOSS_CLEAR;
+            }
+            if(!b.broken && view.bossHP<=60) {
+                bossAction(6);b.z=0;b.frame=592;
+                return ev|EP_STAGE_BREAK;
+            }
+        }
+        auto hurt=[&]() {
+            if(h.hurt || b.connected)return;
+            b.connected=true;h.hurt=64;damageTimer=8;
+            h.hp=std::max(0,h.hp-1);ev|=EP_STAGE_DAMAGE;
+            if(!control.airborne()) {
+                control.interrupt(h);
+                control.move(h,terrain(455),b.face*8*256,0);
+                motion.ground=control.ground;
+            }
+            if(!h.hp)view.complete=-1;
+        };
+        int offset=b.broken?1100:0;
+        if(phase==2) {
+            if(gap)b.face=sign(h.x-b.x);
+            if(gap>42)b.x+=b.face*(b.broken || n%3?2:1);
+            if(depth>3)b.y+=sign(h.y-b.y);
+            b.y=std::clamp(b.y,284,380);
+            b.frame=offset+37+n%34;
+            if((gap<=44 && depth<=8) || n>=176) {
+                ++b.rounds;
+                if(b.rounds%2==0 || n>=176) {
+                    // Land beside the captured target so the prone HDD never
+                    // obscures a stationary hero during recovery.
+                    b.startX=b.x;b.startY=b.y;
+                    b.targetX=h.x-b.face*38;b.targetY=h.y;
+                    if(b.targetX<32 || b.targetX>448)b.targetX=h.x+b.face*38;
+                    bossAction(4);
+                } else bossAction(3);
+            }
+        } else if(phase==3) {
+            // A wind-up commits the facing direction, leaving room to sidestep.
+            b.frame=offset+209+std::min(36,n*37/60);
+            if(n>=28 && n<=38 && (h.x-b.x)*b.face>=-3 && gap<72 && depth<16 && h.z<31)hurt();
+            if(n>=59)bossAction(5);
+        } else if(phase==4) {
+            b.frame=offset+448+n;
+            int t=std::clamp(n-18,0,36);
+            b.x=b.startX+(b.targetX-b.startX)*t/36;
+            b.y=b.startY+(b.targetY-b.startY)*t/36;
+            b.z=t*(36-t)/4;
+            if(n==54) {
+                ev|=EP_BOSS_SLAM;b.shaking=12;
+                if(std::abs(h.x-b.x)<90 && std::abs(h.y-b.y)<36 && h.z<18)hurt();
+            }
+            if(n>=114) {
+                b.face=h.x<b.x?-1:1;
+                if(std::abs(b.x-h.x)<27 && depth<18)
+                    b.x=std::clamp(h.x-b.face*32,32,448);
+                bossAction(5);
+            }
+        } else if(phase==5) {
+            b.frame=offset+(b.flash?247+9-b.flash:n%36);
+            if(n>=(b.broken?26:42))bossAction(2);
+        } else if(phase==6) {
+            b.frame=592+n;
+            if(n>=67) {b.broken=true;bossAction(2);}
+        }
+        int focus=h.x+std::clamp((b.x-h.x)/2,-88,88);
+        camera.x+=std::clamp(std::clamp(focus-160,0,160)-camera.x,-4,4);
+        camera.y+=std::clamp(std::clamp(std::max(h.y,b.y)-166,118,200)-camera.y,-3,3);
+        return ev;
+    }
     unsigned tick(unsigned input) {
         if(view.complete) return 0;
         int &time=view.tick;
@@ -1314,6 +1481,16 @@ struct Game {
             ev=passageTick();
             sync();
             return ev;
+        }
+        if(view.bossPhase) {
+            ev=bossTick(input,edge);sync();return ev;
+        }
+        if(view.crossing==98 && view.hasBoss1) {
+            if(input&EP_UP) {
+                view.gateX=726;view.gateY=904;
+                beginPassage();view.passage=5;
+            }
+            sync();return 0;
         }
         if(view.north==1)spawnNorth();
         if(view.north>=3) {
@@ -1789,6 +1966,45 @@ struct HDView:PixelCanvas {
         for(auto &p:pack.talk.frames.at(g.bubbleFrame()))
             blit(pack.talk.images.at(p.id),bx+2*p.x,by+2*p.y);
     }
+    void drawBoss() {
+        const auto &b=g.boss;
+        const auto &h=g.view.hero;
+        const int shake=b.shaking?((b.shaking%4<2)?3:-3):0;
+        blit(pack.bossSky,-2*(16+cx/4),-2*std::max(36,cy-110));
+        blit(pack.bossMap,-cx*2,-cy*2+shake);
+        for(Point p:{Point{1,231},Point{-7,261},Point{353,245},Point{417,231}}) {
+            int x=(p.x-cx)*2;
+            for(int i=0;i<3;++i) {
+                auto &piece=pack.cans[(p.y==231?0:3)+i];
+                blit(piece,x,(p.y-cy)*2+shake);x+=piece.w;
+            }
+        }
+        int x=2*(b.x-cx),y=2*(b.y-cy)+shake;
+        int hx=2*(h.x-cx),hy=2*(g.heroY()-cy)+shake;
+        shadow(hx,hy);shadow(x,y);
+        if(g.view.bossPhase==4 && b.age<=54) {
+            int tx=2*(b.targetX-cx),ty=2*(b.targetY-cy);
+            int r=40+std::max(0,54-b.age)*2;
+            for(int i=0;i<36;++i) {
+                double a=i*6.283185307/36;
+                disk(tx+int(r*std::cos(a)),ty+int(r*0.32*std::sin(a)),2,b.age>40?peach:gold);
+            }
+        }
+        auto hero=[&](){actor(h.heavy,g.heroFrame(),hx,hy-2*h.z,h.face,h.hurt && (t/3)%2);};
+        if(h.y<b.y)hero();
+        if(g.view.bossPhase!=7 || b.age<55 || (b.age<88 && b.age%6<3))
+            actor(9,b.frame,x,y-2*b.z,b.face,b.flash>=6);
+        if(h.y>=b.y)hero();
+        if(g.view.bossPhase==3 && b.age<28) {
+            disk(x,y-177,12,ink);box(x-2,y-184,5,9,gold);box(x-2,y-173,5,4,gold);
+        }
+        if(b.flash || b.shaking || (g.view.bossPhase==7 && b.age<84)) {
+            for(int i=0;i<8;++i) {
+                int a=(t+7*i)%22;
+                glint(x+(i%2?-1:1)*(10+a*3),y-20-(i*37+a*3)%104,2+a%5,i%2?gold:white);
+            }
+        }
+    }
     void drawGate(bool terminal=false) {
         bool west=g.view.north>=3 && !g.layout.third;
         const int x=2*((terminal?726:west?62:g.layout.gate.x)-cx);
@@ -1830,6 +2046,7 @@ struct HDView:PixelCanvas {
     }
     void draw() {
         std::memset(pixels,255,W*H*4);
+        if(g.view.bossPhase) {drawBoss();return;}
         blit(g.layout.third?pack.entrySky:pack.sky,-2*g.camera.backX,-2*g.camera.backY);
         bool climbing=g.view.crossing==12 || g.view.crossing==13;
         bool upper=g.view.hasUpperRoute && (climbing || g.view.crossing>=30);
@@ -1850,7 +2067,7 @@ struct HDView:PixelCanvas {
         }
         if(g.view.hasTerminal && g.view.crossing>=76) {
             blit(pack.terminalMap,-2*cx,-2*cy);
-            drawGate(true);
+            if(!cover)drawGate(true);
             for(const auto &s:terminalBlades) {
                 for(auto &p:pack.blades.frames.at(s.frame(g.bladeClock))) {
                     auto &im=pack.blades.images.at(p.id);
@@ -1872,7 +2089,7 @@ struct HDView:PixelCanvas {
             blit(pack.ramp,2*(1472-cx),-2*cy);
             belt(598,-580);
         }
-        if(pack.linked() && !cover)drawGate();
+        if(pack.linked() && !cover && g.view.passage!=5)drawGate();
         if(g.layout.second && !g.layout.third)entrance();
         if(!climbing && g.layout.third && pack.island && cx>620 && cx<1120)belt();
         if(g.layout.third && g.view.hasSaws) {
@@ -1995,7 +2212,7 @@ struct HDView:PixelCanvas {
         }
         rolling(true);
         if(g.view.passage) {
-            if(cover)drawGate();
+            if(cover)drawGate(g.view.passage==5);
             int fade=(g.view.passage==2 || g.view.passage==4)?std::max(0,14-g.passAge):std::max(0,g.passAge-88);
             if(fade)for(int i=0;i<W*H*4;i+=4)
                 for(int k=0;k<3;k++)pixels[i+k]=uint8_t(pixels[i+k]*(14-fade)/14);
@@ -2387,6 +2604,15 @@ int ep_stage_attach_hd(void *handle,const char *root,EPStagePNG decode,char *err
             require(f.heightAt(475,1064,next)==404 && f.heightAt(315,1006,next)==404 &&
                     f.heightAt(238,995,next)==404 && f.heightAt(375,843,next)==465,hd::formatError);
         }
+        if(pack->bossMap.w) {
+            auto &room=pack->bossLayout;
+            room.second=room.bossRoom=true;room.width=480;room.height=400;
+            room.min={94,284};room.max={80,304};room.view={0,118};
+            room.slopes=g.layout.slopes;
+            for(Point p:{room.min,room.max,Point{340,306}})
+                require(pack->bossFloor.heightAt(p.x,p.y,room)==300,hd::formatError);
+        }
+        if(g.view.bossPhase)g.swapBoss();
         if(g.layout.third)g.swapEntry();
         if(g.layout.second)g.swapMap();
         g.floor=std::move(floor);
@@ -2406,6 +2632,13 @@ void ep_stage_start_next(void *handle) {
     g.reset();
     g.arrive();
     g.sync();
+}
+void ep_stage_start_boss1(void *handle,int heavy) {
+    if(!handle)return;
+    auto &g=*static_cast<ep::Game*>(handle);
+    if(g.view.hasBoss1) {
+        g.startTerminal(heavy!=0,true);g.arriveBoss();g.sync();
+    }
 }
 void ep_stage_start_terminal(void *handle,int heavy,int powered) {
     if(!handle)return;

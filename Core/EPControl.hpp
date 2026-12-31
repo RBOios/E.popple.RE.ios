@@ -56,6 +56,7 @@ struct Control {
         const int fy=std::clamp(h.y*256+ry+vy,0,(t.map.height-1)*256);
         auto take=[&](int x,int y) {
             int z=t.support(x/256,y/256);
+            if(t.map.bossRoom && (y/256<280 || y/256>=388 || z<300 || z>305))return false;
             if(t.map.third) {
                 // Only allow a gap crossing in flight after clearing the first bank.
                 if(t.crossing==21 || t.crossing==22) {

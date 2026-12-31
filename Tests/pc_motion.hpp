@@ -772,7 +772,40 @@ static void checkRoute(Game &game,const char *root) {
                                                     step(194,EP_JUMP);assert(v.crossing==96 && v.liftHeight==880);
                                                     step(40,0);assert(v.crossing==97 && v.liftHeight==918 && !v.complete);
                                                     step(35,EP_JUMP);
-                                                    assert(v.crossing==98 && v.complete==1 && h.hp>0 && v.specialKey);
+                                                    assert(v.crossing==98 && v.complete==!v.hasBoss1 && h.hp>0 && v.specialKey);
+                                                    if(v.hasBoss1) {
+                                                        int entryHP=h.hp;
+                                                        step(4,0);assert(v.crossing==98 && !v.passage);
+                                                        step(1,EP_UP);assert(v.passage==5);
+                                                        step(80,0);
+                                                        assert(ep_stage_draw(&game,firstFrame.data(),int(firstFrame.size()),0));
+                                                        step(22,0);
+                                                        assert(v.mapIndex==5 && v.bossPhase==1 && v.bossHP==120);
+                                                        assert(h.x==(swap?80:94) && h.y==(swap?304:284) && h.z==450);
+                                                        assert(h.hp==entryHP && h.heavy==swap && !v.complete);
+                                                        step(70,0);assert(!h.z && v.bossPhase==2);
+                                                        // Unopposed attacks, then evade a dive at the marked spot.
+                                                        step(300,0);
+                                                        for(int n=0;n<300 && !(v.bossPhase==4 && game.boss.age==39);++n)step(1,0);
+                                                        assert(v.bossPhase==4 && game.boss.age==39 && h.hp>0);
+                                                        int hpBeforeJump=h.hp;
+                                                        step(1,EP_JUMP);step(17,0);
+                                                        assert(h.z>=18 && h.hp==hpBeforeJump);
+                                                        step(2200,0);assert(!h.hp && v.complete<0);
+                                                        ep_stage_start_boss1(&game,swap);checkStart();
+                                                        assert(h.hp==8 && v.bossPhase==1 && v.bossHP==120);
+                                                        step(69,0);step(42,EP_RIGHT|EP_TOUCH_MOVE);
+                                                        bool broken=false,won=false;
+                                                        for(int n=0;n<1500 && !v.complete;++n) {
+                                                            step(1,EP_HIT);
+                                                            assert(game.pack->cast[9].frames.count(game.boss.frame));
+                                                            if(v.bossPhase==6)broken=true;
+                                                            if(v.bossPhase==7)won=true;
+                                                            if(n%90==0)assert(ep_stage_draw(&game,firstFrame.data(),int(firstFrame.size()),0));
+                                                        }
+                                                        assert(broken && won && v.complete==1 && h.hp>0 && v.bossHP==0 && v.defeated==1);
+                                                        std::puts("MAPBOSS1 gate, HP, drop, dodge, KO, retry, break and victory OK");
+                                                    }
                                                     ep_stage_start_terminal(&game,swap,0);checkStart();
                                                     assert(v.crossing==76 && v.centerDisk && h.hp==8 && v.specialKey);
                                                     ep_stage_start_terminal(&game,swap,1);checkStart();
