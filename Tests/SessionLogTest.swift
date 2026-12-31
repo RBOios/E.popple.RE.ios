@@ -4,7 +4,7 @@ import Foundation
 struct SessionLogTest {
     static func main() throws {
         // The former entries[index] lookup crashed on menu IDs 10 and 11.
-        for id in 0...17 {
+        for id in 0...18 {
             guard let point = StartPoint(rawValue: id) else { fatalError("Missing start point") }
             precondition(point.isStage == (id != 1 && id != 2))
             for far in [false, true] {
@@ -22,7 +22,8 @@ struct SessionLogTest {
         precondition(StartPoint(rawValue: 16)?.logEntry(farBank: false) == "MAP002 두 번째 디스크 열쇠 획득 후 시작")
         precondition(StartPoint(rawValue: 16)?.logEntry(farBank: true) == "MAP002 서쪽 단말기 작동 후 시작")
         precondition(StartPoint(rawValue: 17)?.logEntry(farBank: false) == "MAPBOSS1 하드디스크 보스전 시작")
-        precondition(StartPoint(rawValue: 18) == nil)
+        precondition(StartPoint(rawValue: 18)?.logEntry(farBank: false) == "MAP003 입구에서 시작")
+        precondition(StartPoint(rawValue: 19) == nil)
         precondition(StartPoint(rawValue: -1) == nil && StartPoint(rawValue: Int.max) == nil)
         print("Start point IDs and retry labels passed")
         let fm = FileManager.default

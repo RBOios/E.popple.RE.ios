@@ -36,6 +36,7 @@ typedef struct {
     int hasDiskLift,centerDisk; // 63..66 key battle, 67..72 lift, 73..76 center key
     int hasTerminal; // 76..83 descent and Diod, 84..89 west, 90..98 return to upper gate
     int hasBoss1,bossPhase,bossHP; // MAPBOSS1: drop, approach, punch, dive, recovery, break, victory
+    int hasMap3,rainPhase; // MAP003: entry, first group, second group, nut, conveyor
     int guide; // EP_GUIDE_* for the path above the lift
 } EPStageState;
 enum {
@@ -48,6 +49,7 @@ enum {
 // Touch flags supplement a horizontal direction. Hardware pads use the
 // original direction edges, independent of the touch gesture recognizer.
 enum { EP_TOUCH_MOVE=128, EP_TOUCH_RUN=256 };
+enum { EP_MAP3_ARRIVE=1073741824 };
 enum { EP_BOSS_ARRIVE=134217728, EP_BOSS_SLAM=268435456, EP_BOSS_CLEAR=536870912 };
 enum { EP_STAGE_W=320, EP_STAGE_H=200, EP_STAGE_DAMAGE=32, EP_STAGE_BREAK=64, EP_STAGE_RUN=128, EP_STAGE_MEDIUM=256, EP_STAGE_HEAVY=512, EP_STAGE_FINISH=1024, EP_STAGE_STAIRS=2048, EP_STAGE_ARRIVE=4096, EP_STAGE_LIFT=8192, EP_STAGE_UPPER=16384, EP_STAGE_NORTH=32768, EP_STAGE_KEY=65536, EP_STAGE_RETURN=131072, EP_STAGE_WEST_LIFT=262144, EP_STAGE_THIRD=524288, EP_STAGE_GAP=1048576, EP_STAGE_AMBUSH=2097152, EP_STAGE_LOOT=4194304, EP_STAGE_SAWS=8388608, EP_STAGE_MINE=16777216, EP_STAGE_ISLAND=33554432, EP_STAGE_TALK=67108864 };
 void *ep_stage_open(const char *play, char *error, int capacity);
@@ -62,6 +64,7 @@ int ep_stage_attach_hd(void *handle, const char *root, EPStagePNG decode, char *
 enum { EP_HD_W=640, EP_HD_H=400 };
 void ep_stage_reset(void *handle);
 void ep_stage_start_next(void *handle);
+void ep_stage_start_map3(void *stage,int heavy);
 void ep_stage_start_boss1(void *stage,int heavy);
 void ep_stage_start_terminal(void *stage,int heavy,int powered);
 void ep_stage_start_disk(void *handle,int heavy,int byLift);

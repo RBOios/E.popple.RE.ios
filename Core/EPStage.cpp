@@ -120,6 +120,143 @@ struct Game {
     int pickupAge=0;
     bool pickupHeld=false;
     static constexpr Point energySpot{670,1350},mineSpot{700,1360};
+    // MAP003. Keep the boss room and the entry deck as sibling swaps of
+    // MAP002, so any checkpoint can unwind the terrain in reverse order.
+    void swapRain() {
+        std::swap(layout,pack->rainLayout);
+        std::swap(floor,pack->rainFloor);
+    }
+    struct Hardware {
+        int x,y,hp,delay;
+        int face=-1,age=0,frame=0,attack=0,stun=0,flash=0,lane=0;
+        bool struck=false;
+    };
+    std::array<Hardware,5> hardware{};
+    void arriveRain() {
+        if(view.bossPhase)swapBoss();
+        swapRain();
+        auto &h=view.hero;
+        const Point p=h.heavy?layout.max:layout.min;
+        h={p.x,p.y,0,1,h.heavy,0,0,h.hp,0};
+        units.clear();hardware={};control=Control{};motion=MotionState{};
+        control.ground=motion.ground=terrain(448).support(p.x,p.y);
+        view.mapWidth=layout.width;view.mapHeight=layout.height;
+        view.rainPhase=1;view.enemies=11;
+        view.bossPhase=view.bossHP=view.defeated=view.crossing=view.passage=0;
+        view.phase=view.gateX=view.gateY=view.liftHeight=view.bridgeAge=view.pickupNotice=0;
+        damageTimer=passAge=door=0;pickupHeld=false;
+        camera={0,710,16,67};
+    }
+    void rainWave(int phase) {
+        view.rainPhase=phase;
+        hardware={};
+        // createObjects3 places two groups of five at (250,1100)
+        // and (397,970). Stagger deployment to leave room to dodge.
+        if(phase==4)hardware[0]={428,1096,12,18};
+        else if(phase<4) {
+            for(int i=0;i<5;++i) {
+                hardware[i]={phase==2?250:397,phase==2?1100:970,3,16*i};
+                hardware[i].lane=(i%3-1)*9;
+            }
+        }
+    }
+    unsigned rainTick(unsigned input,unsigned edge) {
+        auto &h=view.hero;
+        unsigned ev=0;
+        if(h.hurt)--h.hurt;
+        if(damageTimer)--damageTimer;
+        if(!damageTimer && (edge&EP_SWAP) && !control.airborne()) {
+            control.interrupt(h);h.heavy^=1;ev|=EP_SOUND_SWAP;
+        }
+        int dx=!!(input&EP_RIGHT)-!!(input&EP_LEFT);
+        int dy=!!(input&EP_DOWN)-!!(input&EP_UP);
+        // Route horizontal input out of the narrow doorway before turning
+        // east. The wall beside it is 84 units higher than the landing.
+        if(dx>0 && !dy && h.x<=112 && h.y<1082)dy=1;
+        if(view.rainPhase==5 && dx>0 && !dy && h.x>=380 && h.y>1060)dy=-1;
+        const int phase=view.rainPhase;
+        const bool nut=phase==4;
+        int limit=phase<=2?310:phase<5?424:446;
+        auto deck=terrain(limit);
+        if(!damageTimer || control.airborne()) {
+            if(!control.airborne() && !h.punch && (input&EP_HIT)) {
+                int nearest=65;
+                for(auto &e:hardware) {
+                    int gap=std::abs(e.x-h.x);
+                    if(e.hp && !e.delay && gap && gap<nearest && std::abs(e.y-h.y)<=22) {
+                        nearest=gap;h.face=sign(e.x-h.x);
+                    }
+                }
+            }
+            bool running=control.running();
+            ev|=control.step(h,deck,pack->moves[h.heavy],camera,
+                            damageTimer?0:dx,damageTimer?0:dy,damageTimer?0:input,damageTimer?0:edge);
+            if(!running && control.running())++view.runs;
+            if(ev&EP_STAGE_RUN) {
+                if(control.longHop)++view.longJumps;else ++view.shortJumps;
+            }
+            if(ev&EP_SOUND_SWING)for(auto &e:hardware)e.struck=false;
+            motion.ground=control.ground;
+        }
+        if(phase==1 && h.x>=162)rainWave(2);
+        for(auto &e:hardware) {
+            if(e.flash)--e.flash;
+            if(!e.hp)continue;
+            if(e.delay) {--e.delay;continue;}
+            ++e.age;
+            int gap=std::abs(h.x-e.x),depth=std::abs(h.y-e.y);
+            if(!damageTimer && control.active && !e.struck && depth<=20 &&
+               gap<=(h.heavy || control.airborne()?62:53) && (e.x-h.x)*h.face>=-8 &&
+               std::abs(motion.ground+h.z-500)<42) {
+                e.struck=true;control.confirm(h);ev|=EP_SOUND_HIT;
+                if(control.chain>=3)ev|=EP_STAGE_HEAVY;
+                e.hp=std::max(0,e.hp-(control.airborne()?3:control.damage+1));
+                e.stun=nut?14:19;e.flash=8;e.attack=0;
+                if(!e.hp) {
+                    ++view.defeated;ev|=EP_STAGE_BREAK;
+                    continue;
+                }
+            }
+            if(e.stun) {
+                --e.stun;
+                e.frame=nut?540+13-e.stun:380+(18-e.stun)/2;
+                continue;
+            }
+            if(!e.attack) {
+                if(gap)e.face=sign(h.x-e.x);
+                if(gap<=(nut?43:32) && depth<=12)e.attack=1;
+                else {
+                    // Approach from the open side of the raised screw head.
+                    int targetY=std::clamp(h.y+e.lane,1056,1111);
+                    if(std::abs(targetY-e.y)>2 && (!nut || e.age%2))e.y+=sign(targetY-e.y);
+                    if(gap>23 && e.y>=1056 && (!nut || e.age%3))
+                        e.x+=e.face;
+                    e.frame=nut?(e.age/2)%20:e.age%24;
+                }
+            }
+            if(e.attack) {
+                int age=e.attack++;
+                e.frame=30+(nut?std::min(90,age):std::min(50,age));
+                if(age==(nut?35:27) && !h.hurt && h.z<18 && depth<=16 &&
+                   gap<=(nut?55:42) && (h.x-e.x)*e.face>=-6) {
+                    h.hurt=66;damageTimer=9;--h.hp;ev|=EP_STAGE_DAMAGE;
+                    if(!control.airborne())control.interrupt(h);
+                    if(!h.hp) {view.complete=-1;break;}
+                }
+                if(age>=(nut?91:51))e.attack=0;
+            }
+        }
+        if(phase==2 && view.defeated==5)rainWave(3);
+        if(phase==3 && view.defeated==10)rainWave(4);
+        if(phase==4 && view.defeated==11)rainWave(5);
+        if(phase==5 && h.x>=428 && h.y<=1063 && !control.airborne()) {
+            view.complete=1;ev|=EP_SOUND_PICK;
+        }
+        camera.x=std::clamp(h.x-142,0,320);
+        camera.y+=std::clamp(std::clamp(heroY()-138,640,840)-camera.y,-3,3);
+        camera.backX=16+camera.x/4;
+        return ev;
+    }
     void swapBoss() {
         std::swap(layout,pack->bossLayout);
         std::swap(floor,pack->bossFloor);
@@ -250,6 +387,7 @@ struct Game {
         reset();
     }
     void reset() {
+        if(layout.rain)swapRain();
         if(view.bossPhase)swapBoss();
         if(layout.third)swapEntry();
         if(layout.second)swapMap();
@@ -384,7 +522,8 @@ struct Game {
         }
         view.tradeAction=tradeAction();
         view.hasBoss1=view.hasTerminal && pack->bossMap.w!=0;
-        view.mapIndex=view.bossPhase?5:layout.third?2:int(layout.second);
+        view.hasMap3=view.hasBoss1 && pack->rainMap.w!=0;
+        view.mapIndex=layout.rain?3:view.bossPhase?5:layout.third?2:int(layout.second);
         view.pickupTarget=pickupTarget();
         view.guide=upperGuide().hint;
         view.stageEnemies=pack && pack->stageEnemies;
@@ -1364,7 +1503,10 @@ struct Game {
         if(phase==7) {
             b.frame=1388+std::min(57,n);
             if(n>=54)control.frame=h.heavy?2097+std::min(100,n-54):2104+std::min(106,n-54);
-            if(n>=176)view.complete=1;
+            if(n>=176) {
+                if(view.hasMap3) {arriveRain();return EP_MAP3_ARRIVE;}
+                view.complete=1;
+            }
             return 0;
         }
         if((edge&EP_SWAP) && !control.airborne() && !damageTimer) {
@@ -1482,6 +1624,7 @@ struct Game {
             sync();
             return ev;
         }
+        if(layout.rain) {ev=rainTick(input,edge);sync();return ev;}
         if(view.bossPhase) {
             ev=bossTick(input,edge);sync();return ev;
         }
@@ -1966,6 +2109,47 @@ struct HDView:PixelCanvas {
         for(auto &p:pack.talk.frames.at(g.bubbleFrame()))
             blit(pack.talk.images.at(p.id),bx+2*p.x,by+2*p.y);
     }
+    void drawRain() {
+        blit(pack.rainSky,-2*g.camera.backX,-2*g.camera.backY);
+        blit(pack.rainMap,-2*cx,2*(640-cy));
+        const auto &h=g.view.hero;
+        bool nut=g.view.rainPhase==4;
+        auto drawFoe=[&](const Game::Hardware &e) {
+            if(e.delay || (!e.hp && !e.flash))return;
+            int x=2*(e.x-cx),y=2*(g.project(e.x,e.y)-cy);
+            if(!e.hp) {
+                for(int i=0;i<6;++i)glint(x+(i%2?1:-1)*(10-e.flash)*(2+i/2),
+                                         y-32+(i/2-1)*(10-e.flash)*3,3,gold);
+                return;
+            }
+            shadow(x,y);
+            actor(nut?11:10,e.frame,x,y,e.face,e.flash>3);
+            if(e.attack && e.attack<=(nut?35:27)) {
+                disk(x,y-82,11,ink);box(x-2,y-89,5,9,gold);box(x-2,y-78,5,4,gold);
+            }
+        };
+        std::array<const Game::Hardware*,5> order{};
+        for(size_t i=0;i<order.size();++i)order[i]=&g.hardware[i];
+        std::sort(order.begin(),order.end(),[](auto a,auto b){return a->y<b->y;});
+        for(auto e:order)if(e->y<h.y)drawFoe(*e);
+        int x=2*(h.x-cx),y=2*(g.heroY()-cy);
+        shadow(x,y);actor(h.heavy,g.heroFrame(),x,y-2*h.z,h.face,h.hurt && (t/3)%2);
+        for(auto e:order)if(e->y>=h.y)drawFoe(*e);
+        if(g.view.rainPhase==5) {
+            int u=2*(439-cx),v=2*(849-cy)-50+std::abs(t%36-18)/2;
+            for(int i=-12;i<=12;++i)box(u+i,v-std::abs(i),2,5,gold);
+        }
+        // Draw light rain in screen space, independently of the combat clock.
+        for(int i=0;i<95;++i) {
+            int u=(i*233+3*t+cx)%672-16,v=(i*107+(12+i%4)*t)%430-18;
+            for(int j=0;j<7+i%6;++j) {
+                int px=u+j/4,py=v+j;
+                if(unsigned(px)>=unsigned(W) || unsigned(py)>=unsigned(H))continue;
+                auto p=pixels+4*(py*W+px);
+                for(int c=0;c<3;++c)p[c]=uint8_t((p[c]*3+172+36*c)/4);
+            }
+        }
+    }
     void drawBoss() {
         const auto &b=g.boss;
         const auto &h=g.view.hero;
@@ -2046,6 +2230,7 @@ struct HDView:PixelCanvas {
     }
     void draw() {
         std::memset(pixels,255,W*H*4);
+        if(g.layout.rain) {drawRain();return;}
         if(g.view.bossPhase) {drawBoss();return;}
         blit(g.layout.third?pack.entrySky:pack.sky,-2*g.camera.backX,-2*g.camera.backY);
         bool climbing=g.view.crossing==12 || g.view.crossing==13;
@@ -2575,7 +2760,8 @@ int ep_stage_attach_hd(void *handle,const char *root,EPStagePNG decode,char *err
         auto pack=std::make_unique<hd::Pack>();
         Floor floor;
         pack->load({fs::path(root),decode},floor);
-        require(floor.heightAt(g.layout.min.x,g.layout.min.y,g.layout)==300,hd::formatError);
+        const auto &first=g.layout.second?g.pack->otherLayout:g.layout;
+        require(floor.heightAt(first.min.x,first.min.y,first)==300,hd::formatError);
         if(pack->linked()) {
             // initViewPlayerStage1, createObjects1 and the first delayed Disc1.
             if(pack->entry.w) {
@@ -2612,7 +2798,18 @@ int ep_stage_attach_hd(void *handle,const char *root,EPStagePNG decode,char *err
             for(Point p:{room.min,room.max,Point{340,306}})
                 require(pack->bossFloor.heightAt(p.x,p.y,room)==300,hd::formatError);
         }
-        if(g.view.bossPhase)g.swapBoss();
+        if(pack->rainMap.w) {
+            auto &map=pack->rainLayout;
+            map.second=map.rain=true;map.width=640;map.height=1200;
+            map.min={90,1067};map.max={98,1067};map.view={0,710};
+            map.slopes=first.slopes;
+            for(auto p:{map.min,map.max})
+                require(pack->rainFloor.heightAt(p.x,p.y,map)==516,hd::formatError);
+            for(Point p:{Point{250,1100},Point{397,970},Point{428,1096},Point{428,1056}})
+                require(pack->rainFloor.heightAt(p.x,p.y,map)==500,hd::formatError);
+        }
+        if(g.layout.rain)g.swapRain();
+        if(g.view.bossPhase) {g.swapBoss();g.view.bossPhase=0;}
         if(g.layout.third)g.swapEntry();
         if(g.layout.second)g.swapMap();
         g.floor=std::move(floor);
@@ -2632,6 +2829,13 @@ void ep_stage_start_next(void *handle) {
     g.reset();
     g.arrive();
     g.sync();
+}
+void ep_stage_start_map3(void *handle,int heavy) {
+    if(!handle)return;
+    auto &g=*static_cast<ep::Game*>(handle);
+    if(g.view.hasMap3) {
+        g.startTerminal(heavy!=0,true);g.arriveRain();g.sync();
+    }
 }
 void ep_stage_start_boss1(void *handle,int heavy) {
     if(!handle)return;

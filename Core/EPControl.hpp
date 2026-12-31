@@ -56,6 +56,12 @@ struct Control {
         const int fy=std::clamp(h.y*256+ry+vy,0,(t.map.height-1)*256);
         auto take=[&](int x,int y) {
             int z=t.support(x/256,y/256);
+            if(t.map.rain) {
+                // Keep the battle on the entrance deck. Its two 8-unit steps
+                // exceed the ordinary slope tolerance, even when walking.
+                if(y/256<1056 || y/256>=1112 || z<500 || z>516)return false;
+                if(!air && std::abs(z-ground)<=8)ground=z;
+            }
             if(t.map.bossRoom && (y/256<280 || y/256>=388 || z<300 || z>305))return false;
             if(t.map.third) {
                 // Only allow a gap crossing in flight after clearing the first bank.
@@ -142,7 +148,7 @@ struct Control {
         };
         if(take(fx,fy) || air || !vx || !vy)return;
         if(t.slope(h.x,h.y,ground) && take(fx,h.y*256+ry))return;
-        if(!running() && !take(h.x*256+rx,fy))take(fx,h.y*256+ry);
+        if((!running() || t.map.rain) && !take(h.x*256+rx,fy))take(fx,h.y*256+ry);
     }
 
     void belts(EPStagePlayer &h,const Terrain &t,const Camera &camera) {

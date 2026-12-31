@@ -50,7 +50,7 @@ private final class PracticeSession: ObservableObject {
     @Published var padCount = 0
     @Published var buttons = Set<PadKey>()
     @Published private(set) var touchRun = TouchRun()
-    var mapTitle: String { state.bossPhase > 0 ? "MAPBOSS1" : state.mapIndex == 2 ? "MAP002" : state.mapIndex == 1 ? "MAP001" : "MAP000" }
+    var mapTitle: String { state.bossPhase > 0 ? "MAPBOSS1" : state.mapIndex == 3 ? "MAP003" : state.mapIndex == 2 ? "MAP002" : state.mapIndex == 1 ? "MAP001" : "MAP000" }
     var supportsRun: Bool { inStage && state.pcMotion != 0 }
     @Published var autoPick = true
     @Published var hiphop = false
@@ -146,7 +146,10 @@ private final class PracticeSession: ObservableObject {
         music?.stop()
         guard let audio = audio else { return }
         let folder = hiphop ? "music-hiphop" : "music"
-        let track = inStage && state.bossPhase > 0 ? "Track05_Boss1.wav" : "Track03_Stage0-1.wav"
+        let track: String
+        if inStage && state.bossPhase > 0 { track = "Track05_Boss1.wav" }
+        else if inStage && state.mapIndex == 3 { track = "Track06_Stage3.wav" }
+        else { track = "Track03_Stage0-1.wav" }
         let path = audio.appendingPathComponent(folder + "/" + track)
         music = try? AVAudioPlayer(contentsOf: path)
         music?.numberOfLoops = -1
@@ -190,9 +193,13 @@ private final class PracticeSession: ObservableObject {
         previous = allKeys
         sound("SELECT3")
     }
-    var canRetryUpper: Bool { inStage && (state.bossPhase > 0 || (state.upper != 0 || state.mapIndex == 2) && (state.complete <= 0 || state.crossing == 11 || state.crossing == 19 || state.crossing == 49 || state.crossing == 63 || state.crossing == 76 || state.crossing == 98)) }
+    var canRetryUpper: Bool { inStage && (state.mapIndex == 3 || state.bossPhase > 0 || (state.upper != 0 || state.mapIndex == 2) && (state.complete <= 0 || state.crossing == 11 || state.crossing == 19 || state.crossing == 49 || state.crossing == 63 || state.crossing == 76 || state.crossing == 98)) }
     func restart() {
         if canRetryUpper {
+            if state.mapIndex == 3 {
+                begin(18, heavy: state.hero.heavy)
+                return
+            }
             if state.bossPhase > 0 {
                 begin(17, heavy: state.hero.heavy)
                 return
@@ -271,6 +278,7 @@ private final class PracticeSession: ObservableObject {
             case .island: ep_stage_start_island(stage.engine, heavy)
             case .candy: ep_stage_start_trade(stage.engine, heavy)
             case .west: ep_stage_start_west(stage.engine, heavy, farBank ? 1 : 0)
+            case .rain: ep_stage_start_map3(stage.engine, heavy)
             case .boss1: ep_stage_start_boss1(stage.engine, heavy)
             case .terminal: ep_stage_start_terminal(stage.engine, heavy, farBank ? 1 : 0)
             case .disk: ep_stage_start_disk(stage.engine, heavy, farBank ? 1 : 0)
@@ -407,6 +415,7 @@ private final class PracticeSession: ObservableObject {
                     state.hasNorth == 1 ? [0, 3, 4, 5, 6, 1, 2] :
                     (state.hasNext == 1 ? [0, 3, 4, 1, 2] : [0, 1, 2])
                 if state.hasWestRoute == 1, let i = order.firstIndex(of: 10) {
+                    if state.hasMap3 == 1 { order.insert(18, at: i + 1) }
                     if state.hasBoss1 == 1 { order.insert(17, at: i + 1) }
                     if state.hasTerminal == 1 { order.insert(16, at: i + 1) }
                     if state.hasDiskLift == 1 { order.insert(15, at: i + 1) }
@@ -552,6 +561,10 @@ private final class PracticeSession: ObservableObject {
                 SessionLog.record("MAP002 → MAPBOSS1 · 보스방 진입")
                 startMusic()
             }
+            if events & UInt32(EP_MAP3_ARRIVE) != 0 {
+                SessionLog.record("MAPBOSS1 → MAP003 · 체력 \(state.hero.hp) · 캐릭터 \(state.hero.heavy == 0 ? "민" : "맥스")")
+                startMusic()
+            }
             if events & UInt32(EP_BOSS_SLAM) != 0 { sound("B1FALL") }
             if events & UInt32(EP_BOSS_CLEAR) != 0 {
                 SessionLog.record("MAPBOSS1 · 하드디스크 격파")
@@ -674,6 +687,9 @@ struct PracticeView: View {
                         }
                         if session.state.hasBoss1 == 1 {
                             choice(17, "첫 보스전부터 시작 · 하드디스크", "internaldrive.fill")
+                        }
+                        if session.state.hasMap3 == 1 {
+                            choice(18, "MAP003 입구부터 시작 · 볼트와 너트", "cloud.rain.fill")
                         }
                         choice(1, "혼자 연습", "person.fill")
                         choice(2, "둘이서 연습", "person.2.fill")
@@ -803,6 +819,7 @@ struct PracticeView: View {
         if graphics == nil { return "기본 화면입니다. 홈에서 HD 자료를 연결할 수 있습니다." }
         if !session.ready { return "MAP000 HD 그래픽을 준비하고 있습니다." }
         if session.stage == nil { return "홈에서 HD 자료를 확인하세요." }
+        if session.state.hasMap3 == 1 { return "HD 0.8.7 연결됨  ·  첫 보스를 쓰러뜨리면 MAP003으로 이어져요." }
         if session.state.hasBoss1 == 1 { return "HD 0.8.6 연결됨  ·  첫 보스 하드디스크에 도전할 수 있어요." }
         if session.state.hasTerminal == 1 { return "HD 0.8.5 연결됨  ·  두 번째 디스크 열쇠로 서쪽 리프트를 작동할 수 있어요." }
         if session.state.hasDiskLift == 1 { return "HD 0.8.4 연결됨  ·  중앙 리프트를 타고 두 번째 디스크 열쇠를 얻을 수 있어요." }
@@ -850,6 +867,15 @@ struct PracticeView: View {
         }
         if session.stage?.hd == true {
             let hero = session.state.hero
+            if session.state.mapIndex == 3 {
+                switch session.state.rainPhase {
+                case 1: return "→ 오른쪽으로 계단을 내려가세요"
+                case 2: return "볼트 첫 무리  ·  ↑↓로 줄을 맞추고 X로 공격"
+                case 3: return "→ 오른쪽으로 이동해 두 번째 볼트 무리와 싸우세요"
+                case 4: return "너트  ·  공격 표시가 뜨면 A로 점프하세요"
+                default: return "→ 보라색 컨베이어 앞까지 이동하세요"
+                }
+            }
             if session.state.passage == 5 { return "하드디스크 보스방으로 이동 중" }
             if session.state.bossPhase > 0 {
                 switch session.state.bossPhase {
@@ -1211,6 +1237,7 @@ struct PracticeView: View {
     private var resultTitle: String {
         if !session.inStage { return "연습 완료  ·  5 / 5" }
         if session.state.complete < 0 { return "다시 도전해 보세요" }
+        if session.state.mapIndex == 3 { return "MAP003  ·  보라색 컨베이어 도착" }
         if session.state.bossPhase == 7 { return "첫 보스  ·  하드디스크 격파" }
         if session.state.crossing == 98 { return "MAP002  ·  위층 출입구 도착" }
         if session.state.crossing == 76 { return "MAP002  ·  두 번째 디스크 열쇠 획득" }
@@ -1226,6 +1253,7 @@ struct PracticeView: View {
     }
 
     private var retryLabel: String {
+        if session.state.mapIndex == 3 { return "MAP003 입구부터 재도전" }
         if session.state.bossPhase > 0 { return "보스전 재도전" }
         if session.state.hasTerminal == 1 && session.state.crossing >= 76 {
             return session.state.crossing >= 90 ? "서쪽 단말기부터 재도전" : "두 번째 열쇠부터 재도전"

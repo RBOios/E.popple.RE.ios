@@ -140,7 +140,9 @@ struct Source {
         auto p=read(paths.art()+name+".png",32*1024*1024);
         auto [sw,sh]=dimensions(p);
         if(w) {
-            if(w==960 && h==800)require(sw==1920 && sh==1600,formatError);
+            if(w==1280 && h==800)require(sw==2560 && sh==1600,formatError);
+            else if(w==1280 && h==839)require(sw==3840 && sh==2517,formatError);
+            else if(w==960 && h==800)require(sw==1920 && sh==1600,formatError);
             else if(w==1312 && h==960)require(sw==656 && sh==480,formatError);
             else require(w==1792 ? (sw==3584 && sh==3072) : w==768 ? (sw==1536 && sh==2304) : w==1408 ? (sw==2816 && sh==2*h) : w==2048 ? (sw==4096 && sh==1408) : w==640 ? (sw==1280 && sh==1600) : w==3584 ? (sw==7168 && sh==1600) : w==2688 ? (sw==5376 && sh==1600) : w==1920 ? (sw==3840 && sh==1600) : w==1280 ? (sw==2560 && sh==1600) : w==6400 ? (sw==12800 && sh==4800) : (sw==3840 && sh==2546),formatError);
         } else if(crop.x) {
@@ -191,10 +193,11 @@ struct Bank {
     void load(Source &src,const std::string &name,int offset=0) {
         auto data=src.read(src.paths.raw()+("da3/"+name+".MFM"),1024*1024);
         std::map<int,Point> rects;
-        if(name=="DISCX") {
+        const bool rectangles=name=="DISCX" || name=="BOLTX" || name=="NUTX";
+        if(rectangles) {
             auto input=src.lines(src.paths.resources+"docs/monster-render.tsv");
             std::string row;
-            while(std::getline(input,row)) if(row.rfind("DISCX\t",0)==0) {
+            while(std::getline(input,row)) if(row.rfind(name+"\t",0)==0) {
                 std::istringstream line(row);
                 int id,x,y,w,h;
                 std::string tag,shape;
@@ -209,7 +212,14 @@ struct Bank {
                 if(images.count(part.id)) continue;
                 char label[16];
                 std::snprintf(label,sizeof label,"/%04d",part.id);
-                if(name=="DISCX") require(rects.count(part.id) && rects[part.id].x>0,formatError);
+                if(rectangles)require(rects.count(part.id) && rects[part.id].x>0,formatError);
+                // The first five bolt bodies are native 4x, without a canvas.
+                if(name=="BOLTX" && part.id<5) {
+                    auto img=src.image("characters/"+name+label);
+                    require(img.w==30 && img.h==42,formatError);
+                    images.emplace(part.id,std::move(img));
+                    continue;
+                }
                 if(name=="TALK2X") {
                     images.emplace(part.id,src.image(std::string("dialogue/FNT2X")+label));
                 } else if(name=="BTRANSX" || name=="REGISTX" || name=="DIODX" || name=="CONDENSX") {
@@ -535,7 +545,22 @@ struct Pack {
     std::array<Image,6> stairs;
     bool extended() const {return moves[0].extra.enabled();}
     bool stageEnemies=false;
-    Bank cast[10];
+    Bank cast[12];
+    Image rainMap,rainSky;
+    Floor rainFloor;
+    Layout rainLayout;
+    void loadRain(Source &src) {
+        auto data=src.read(src.paths.raw()+"da5/MAP003.DAT",24004);
+        require(data.size()==24004 && word(data,0)==160 && word(data,2)==75,formatError);
+        rainFloor.load(src.read(src.paths.raw()+"da5/FLOOR3.DAT",336012));
+        require(rainFloor.cols==320 && rainFloor.rows==150 && rainFloor.base==300,formatError);
+        src.remaining+=10*1024*1024;
+        rainMap=src.image("stage-maps/MAP003-entry",1280,800);
+        rainSky=src.image("backdrops/masters/ST3BACKA",1280,839);
+        cast[10].add(0,23);cast[10].add(30,80);cast[10].add(380,390);
+        cast[11].add(0,19);cast[11].add(30,120);cast[11].add(540,554);
+        cast[10].load(src,"BOLTX");cast[11].load(src,"NUTX");
+    }
     Image bossMap,bossSky;
     std::array<Image,6> cans;
     Layout bossLayout;
@@ -602,6 +627,7 @@ struct Pack {
         if(boss) {
             require(terminalMap.w!=0,formatError);
             loadBoss1(src);
+            if(src.has(src.paths.art()+"stage-maps/MAP003-entry.png"))loadRain(src);
         }
     }
 };

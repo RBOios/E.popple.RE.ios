@@ -293,6 +293,39 @@ static int inspectPNG(const uint8_t *png,int length,int,int,int,int,int,int,uint
     return length>=24 && png && png[0]==137 && png[1]=='P';
 }
 
+static void checkRain(Game &game,bool heavy,int hp,Bytes &buf) {
+    auto &v=game.view;
+    auto &h=v.hero;
+    auto entry=[&](int expected) {
+        assert(!v.complete && v.mapIndex==3 && !v.bossPhase && v.rainPhase==1);
+        assert(h.hp==expected && h.heavy==heavy && h.x==(heavy?98:90) && h.y==1067);
+        assert(v.specialKey && !v.defeated && v.remaining==11 && game.control.ground==516);
+        assert(ep_stage_draw(&game,buf.data(),int(buf.size()),0));
+    };
+    entry(hp);
+    auto walk=EP_RIGHT|EP_TOUCH_MOVE;
+    for(int n=0;n<200 && h.x<204;++n)game.tick(walk);
+    assert(h.x==204 && game.control.ground==500 && v.rainPhase==2);
+    int phases=0;
+    for(int n=0;n<1600 && v.rainPhase<5 && !v.complete;++n) {
+        phases|=1<<v.rainPhase;
+        game.tick(EP_HIT);
+        if(n%33==0)assert(ep_stage_draw(&game,buf.data(),int(buf.size()),0));
+    }
+    assert(phases==28 && !v.complete && v.rainPhase==5 && v.defeated==11 && h.hp>0);
+    for(int n=0;n<400 && !v.complete;++n)game.tick(walk);
+    assert(v.complete==1 && h.x>=428 && h.y<=1063 && !v.remaining);
+    assert(ep_stage_draw(&game,buf.data(),int(buf.size()),0));
+    ep_stage_start_map3(&game,heavy);entry(8);
+    for(int n=0;n<180;++n)game.tick(walk|EP_TOUCH_RUN);
+    assert(v.rainPhase==2 && h.x<=310);
+    for(int n=0;n<2400 && !v.complete;++n)game.tick(0);
+    assert(v.complete<0 && !h.hp);
+    ep_stage_start_map3(&game,heavy);entry(8);
+    ep_stage_reset(&game);assert(!v.mapIndex && !v.rainPhase && v.hasMap3);
+    std::printf("MAP003 %s HP %d, 10 bolts, nut, conveyor, KO, retry and reset OK\n",heavy?"Max":"Min",hp);
+}
+
 static void checkRoute(Game &game,const char *root) {
     char error[512]={};
     assert(ep_stage_has_hd(root));
@@ -796,14 +829,17 @@ static void checkRoute(Game &game,const char *root) {
                                                         assert(h.hp==8 && v.bossPhase==1 && v.bossHP==120);
                                                         step(69,0);step(42,EP_RIGHT|EP_TOUCH_MOVE);
                                                         bool broken=false,won=false;
-                                                        for(int n=0;n<1500 && !v.complete;++n) {
+                                                        int victoryHP=0;
+                                                        for(int n=0;n<1500 && !v.complete && v.mapIndex==5;++n) {
                                                             step(1,EP_HIT);
                                                             assert(game.pack->cast[9].frames.count(game.boss.frame));
                                                             if(v.bossPhase==6)broken=true;
-                                                            if(v.bossPhase==7)won=true;
+                                                            if(v.bossPhase==7) {won=true;victoryHP=h.hp;}
                                                             if(n%90==0)assert(ep_stage_draw(&game,firstFrame.data(),int(firstFrame.size()),0));
                                                         }
-                                                        assert(broken && won && v.complete==1 && h.hp>0 && v.bossHP==0 && v.defeated==1);
+                                                        assert(broken && won && h.hp>0 && !v.bossHP);
+                                                        if(v.hasMap3)checkRain(game,swap,victoryHP,firstFrame);
+                                                        else assert(v.complete==1 && v.defeated==1 && v.bossPhase==7);
                                                         std::puts("MAPBOSS1 gate, HP, drop, dodge, KO, retry, break and victory OK");
                                                     }
                                                     ep_stage_start_terminal(&game,swap,0);checkStart();

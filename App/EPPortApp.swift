@@ -54,7 +54,7 @@ struct Dashboard: View {
                     .font(.subheadline.bold()).foregroundStyle(Color.mint)
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Electronic Popple").font(.system(.largeTitle, design: .rounded).bold())
-                        Text("PC 게임을 먼저 연결하고 스테이지 HD 그래픽에서 HD PAK 파일이나 HD 폴더를 선택하세요. HD 0.8.6에서는 MAP002 위층 출입구를 지나 첫 보스 하드디스크와 싸울 수 있습니다.")
+                        Text("PC 게임을 먼저 연결하고 스테이지 HD 그래픽에서 HD PAK 파일이나 HD 폴더를 선택하세요. HD 0.8.7에서는 첫 보스 하드디스크를 쓰러뜨리고 MAP003의 보라색 컨베이어까지 진행할 수 있습니다.")
                             .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                     if store.present && !store.busy && store.edition != .films {
