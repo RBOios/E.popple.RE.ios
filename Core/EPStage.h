@@ -37,6 +37,7 @@ typedef struct {
     int hasTerminal; // 76..83 descent and Diod, 84..89 west, 90..98 return to upper gate
     int hasBoss1,bossPhase,bossHP; // MAPBOSS1: drop, approach, punch, dive, recovery, break, victory
     int hasMap3,rainPhase; // MAP003: entry, first group, second group, nut, conveyor
+    int hasRainBelts; // rainPhase 6 mount, 7 belt, 8 guards, 9 approach, 10 belt, 11 landing
     int guide; // EP_GUIDE_* for the path above the lift
 } EPStageState;
 enum {
@@ -64,6 +65,7 @@ int ep_stage_attach_hd(void *handle, const char *root, EPStagePNG decode, char *
 enum { EP_HD_W=640, EP_HD_H=400 };
 void ep_stage_reset(void *handle);
 void ep_stage_start_next(void *handle);
+void ep_stage_start_belts(void *stage,int heavy);
 void ep_stage_start_map3(void *stage,int heavy);
 void ep_stage_start_boss1(void *stage,int heavy);
 void ep_stage_start_terminal(void *stage,int heavy,int powered);

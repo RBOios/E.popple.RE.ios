@@ -313,8 +313,43 @@ static void checkRain(Game &game,bool heavy,int hp,Bytes &buf) {
         if(n%33==0)assert(ep_stage_draw(&game,buf.data(),int(buf.size()),0));
     }
     assert(phases==28 && !v.complete && v.rainPhase==5 && v.defeated==11 && h.hp>0);
-    for(int n=0;n<400 && !v.complete;++n)game.tick(walk);
-    assert(v.complete==1 && h.x>=428 && h.y<=1063 && !v.remaining);
+    int before=h.hp;
+    for(int n=0;n<400 && !v.complete && v.rainPhase==5;++n)game.tick(walk);
+    if(v.hasRainBelts) {
+        assert(v.rainPhase==6 && v.specialKey && h.hp==before && h.heavy==heavy && v.remaining==2);
+        auto ride=[&]() {
+            assert(game.tick(EP_JUMP)&EP_SOUND_JUMP);
+            for(int i=0;i<30;++i)game.tick(0);
+            int x=h.x;
+            for(int i=0;i<12;++i)game.tick(EP_LEFT);
+            assert(h.x==x && x>448);
+            for(int i=0;i<180 && v.rainPhase==7;++i)game.tick(walk);
+            assert(v.rainPhase==8 && h.y==1024 && game.control.ground==556);
+        };
+        ride();
+        for(int i=0;i<700 && v.rainPhase==8 && !v.complete;++i) {
+            game.tick(EP_HIT);
+            if(i%30==0)assert(ep_stage_draw(&game,buf.data(),int(buf.size()),0));
+        }
+        assert(v.rainPhase==9 && !v.remaining && h.hp>0);
+        for(int i=0;i<170;++i)game.tick(EP_LEFT|EP_TOUCH_MOVE);
+        assert(h.x<=510 && h.y<=995);
+        game.tick(EP_JUMP);
+        for(int i=0;i<500 && !v.complete;++i)game.tick(0);
+        assert(v.complete==1 && v.rainPhase==11 && h.x==850 && h.y==920 && game.control.ground==740);
+        assert(ep_stage_draw(&game,buf.data(),int(buf.size()),0));
+        ep_stage_start_belts(&game,heavy);
+        assert(h.hp==8 && h.heavy==heavy && v.specialKey && v.rainPhase==6 && v.remaining==2);
+        ride();
+        for(int i=0;i<2500 && !v.complete;++i)game.tick(0);
+        assert(v.complete<0 && !h.hp);
+        ep_stage_start_belts(&game,heavy);
+        assert(!v.complete && h.hp==8 && h.x==428 && v.rainPhase==6);
+        std::puts("MAP003 belts, brake, Trans1 pair, landing, KO and shortcut OK");
+    } else {
+        ep_stage_start_belts(&game,heavy);
+        assert(v.complete==1 && h.x>=428 && h.y<=1063 && !v.remaining);
+    }
     assert(ep_stage_draw(&game,buf.data(),int(buf.size()),0));
     ep_stage_start_map3(&game,heavy);entry(8);
     for(int n=0;n<180;++n)game.tick(walk|EP_TOUCH_RUN);

@@ -30,7 +30,7 @@ struct Control {
         int limit;
         bool eastOpen=false;
         int upper=0,north=0,crossing=0;
-        bool island=false;
+        bool island=false,rainDeck=false;
         bool islandPath() const {return crossing==8 || crossing==11 || crossing==14 || crossing==18 || crossing==19;}
         int height(int x,int y) const {
             // The intact bridge covers a diagonal void on FLOOR2.
@@ -56,7 +56,9 @@ struct Control {
         const int fy=std::clamp(h.y*256+ry+vy,0,(t.map.height-1)*256);
         auto take=[&](int x,int y) {
             int z=t.support(x/256,y/256);
-            if(t.map.rain) {
+            if(t.rainDeck) {
+                if(x/256<480 || y/256<976 || y/256>=1032 || z!=556)return false;
+            } else if(t.map.rain) {
                 // Keep the battle on the entrance deck. Its two 8-unit steps
                 // exceed the ordinary slope tolerance, even when walking.
                 if(y/256<1056 || y/256>=1112 || z<500 || z>516)return false;

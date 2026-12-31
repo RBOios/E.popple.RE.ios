@@ -141,6 +141,7 @@ struct Source {
         auto [sw,sh]=dimensions(p);
         if(w) {
             if(w==1280 && h==800)require(sw==2560 && sh==1600,formatError);
+            else if(w==1536 && h==1440)require(sw==3072 && sh==2880,formatError);
             else if(w==1280 && h==839)require(sw==3840 && sh==2517,formatError);
             else if(w==960 && h==800)require(sw==1920 && sh==1600,formatError);
             else if(w==1312 && h==960)require(sw==656 && sh==480,formatError);
@@ -546,7 +547,8 @@ struct Pack {
     bool extended() const {return moves[0].extra.enabled();}
     bool stageEnemies=false;
     Bank cast[12];
-    Image rainMap,rainSky;
+    Image rainMap,rainSky,rainBelts;
+    std::array<Image,7> rainArrows;
     Floor rainFloor;
     Layout rainLayout;
     void loadRain(Source &src) {
@@ -557,6 +559,17 @@ struct Pack {
         src.remaining+=10*1024*1024;
         rainMap=src.image("stage-maps/MAP003-entry",1280,800);
         rainSky=src.image("backdrops/masters/ST3BACKA",1280,839);
+        if(src.has(src.paths.art()+"stage-maps/MAP003-belts.png")) {
+            src.remaining+=10*1024*1024;
+            rainBelts=src.image("stage-maps/MAP003-belts",1536,1440);
+            for(int i=0;i<7;++i) {
+                auto &a=rainArrows[i];
+                a=src.image("objects/BACKST3/00"+std::to_string(18+i));
+                // Turn the down-left arrow sequence uphill, preserving RGBA.
+                for(int p=0;p<a.w*a.h/2;++p)for(int c=0;c<4;++c)
+                    std::swap(a.pixels[4*p+c],a.pixels[4*(a.w*a.h-1-p)+c]);
+            }
+        }
         cast[10].add(0,23);cast[10].add(30,80);cast[10].add(380,390);
         cast[11].add(0,19);cast[11].add(30,120);cast[11].add(540,554);
         cast[10].load(src,"BOLTX");cast[11].load(src,"NUTX");
