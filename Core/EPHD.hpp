@@ -333,7 +333,7 @@ struct Pack {
     Bank items,blades,kid,talk;
     std::array<Image,29> conveyor;
     bool island=false,trade=false;
-    Image ramp,diskTop,diskLift,diskPanel;
+    Image ramp,diskTop,diskLift,diskPanel,terminalMap,terminalPanel;
     std::array<Image,16> rollers;
     Image candyMap,westStrip,westPost,upperStrip,eastStrip;
     bool westRoute=false;
@@ -356,6 +356,12 @@ struct Pack {
     void loadDisk(Source &src) {
         src.remaining+=1408*576*4+2*1024*1024;
         diskTop=src.image("stage-maps/MAP002-disk",1408,576);
+        if(src.has(src.paths.art()+"stage-maps/MAP002-terminal.png")) {
+            src.remaining+=1408*1344*4+54*46*4;
+            terminalMap=src.image("stage-maps/MAP002-terminal",1408,1344);
+            terminalPanel=src.image("objects/BACKST2/0031");
+            require(terminalPanel.w==54 && terminalPanel.h==46,formatError);
+        }
         diskLift=src.image("objects/BACKST2/0029");
         diskPanel=src.image("objects/BACKST2/0030");
         require(diskLift.w==112 && diskLift.h==128 && diskPanel.w==54 && diskPanel.h==46,formatError);

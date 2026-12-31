@@ -71,6 +71,10 @@ struct Control {
                 } else if(t.crossing==50) {
                     int px=x/256,py=y/256;
                     if(px<1552 || px>2152 || py<1000 || py>1047 || z<732 || z>886)return false;
+                } else if(t.crossing==83 || t.crossing==84) {
+                    if(x/256<568 || x/256>756 || y/256<938 || y/256>984 || z!=803)return false;
+                } else if(t.crossing==89 || t.crossing==90) {
+                    if(x/256<32 || x/256>292 || y/256!=914 || z!=844)return false;
                 } else if(t.crossing==67) {
                     if(x/256<944 || x/256>1136 || y/256<1040 || y/256>=1080 || z<691 || z>695)return false;
                 } else if(t.crossing==73 || t.crossing==74) {
@@ -98,7 +102,7 @@ struct Control {
                     if(t.crossing==20 && x/256>1240)return false;
                     if(x/256<734 || y/256<1248 || y/256>=1344 || z<407 || z>411)return false;
                 } else if(y/256<(t.crossing==5?1328:1352) || y/256>=1398)return false;
-                if(t.crossing>=3 && x/256<512)return false;
+                if(t.crossing>=3 && t.crossing!=89 && t.crossing!=90 && x/256<512)return false;
                 if(z<290 && !(air && t.islandPath()) && !(air && t.crossing==2 && x/256>=410 && x/256<=610))return false;
                 if(t.crossing==1 && x/256>494)return false;
             }

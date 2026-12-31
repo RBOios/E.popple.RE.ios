@@ -42,7 +42,7 @@ struct Diod {
     // Approximate pursuit and punch timing. Always return to the walkable
     // strip before crossing the lip of either raised platform.
     bool step(int &x,int &y,int &face,int &warning,int &cooldown,int stun,
-              const EPStagePlayer &h,int heroGround) {
+              const EPStagePlayer &h,int heroGround,bool terminal=false) {
         age=(age+1)%3600;
         if(fall) {fall=std::max(0,fall-6);return false;}
         if(stun) {frame=base()+42+std::min(16,17-stun);return false;}
@@ -52,16 +52,18 @@ struct Diod {
             if(--warning)return false;
             cooldown=58;
             return !h.hurt && std::abs(dx)<=46 && dx*face>=0 &&
-                   std::abs(dy)<15 && std::abs(heroGround+h.z-580)<23;
+                   std::abs(dy)<15 && std::abs(heroGround+h.z-(terminal?803:580))<23;
         }
         if(dx)face=dx<0?-1:1;
         if(!cooldown && std::abs(dx)<=38 && std::abs(dy)<12) {
             warning=24;frame=base()+30;return false;
         }
         int tx=std::clamp(h.x,870,1190),ty=std::clamp(h.y,691,730);
-        if(y<689 || y>731)ty=707;
+        if(terminal) {
+            tx=std::clamp(h.x,580,754);ty=std::clamp(h.y,938,982);
+        } else if(y<689 || y>731)ty=707;
         int vx=std::abs(tx-x)>30?((tx>x)?1:-1):0;
-        if(y<689 || y>731)vx=0;
+        if(!terminal && (y<689 || y>731))vx=0;
         int vy=std::abs(ty-y)>3?((ty>y)?1:-1):0;
         if(color!=3 || age%4)x+=vx;
         if(age%2)y+=vy;

@@ -28,12 +28,13 @@ typedef struct {
     int pickupNotice,healed; // ticks left for the last pickup, actual HP gained (-1 for mine)
     int hasIsland,dialogue; // crossing 8 path, 9 approach, 10 dialogue, 11 return or legacy clear
     int hasTrade,candy,specialKey; // 12 climb, 13 return shortcut, 14 deliver, 15 approach, 16 talk, 17 reward, 18 collect, 19 return or legacy clear
-    int tradeAction; // 1 shortcut to candy, 2 shortcut back, 3 give candy, 4 east road, 5 return to lift, 6 insert disk
+    int tradeAction; // 1 shortcut to candy, 2 shortcut back, 3 give candy, 4 east road, 5 return to lift, 6 insert east disk, 7 insert center disk
     int hasWestRoute,bridgeAge,westEnergy; // 20 saws, 21 discs, 22..27 steps, 28 bridge, 29 guard, 30 onward
     int hasUpperRoute,routeJump; // 30..33 posts, 34 combat, 35 climb, 36..40 return, 41 candy descent
     int hasEastRoute; // 19 return with key, 42..43 road, 44..46 posts, 47..49 upper deck
     int hasRamp,eastDisk,jumpWarning; // 49 launch, 50 incline, 51..59 stairs, 61 deck, 62..63 disk
     int hasDiskLift,centerDisk; // 63..66 key battle, 67..72 lift, 73..76 center key
+    int hasTerminal; // 76..83 descent and Diod, 84..89 west, 90..98 return to upper gate
     int guide; // EP_GUIDE_* for the path above the lift
 } EPStageState;
 enum {
@@ -59,6 +60,7 @@ int ep_stage_attach_hd(void *handle, const char *root, EPStagePNG decode, char *
 enum { EP_HD_W=640, EP_HD_H=400 };
 void ep_stage_reset(void *handle);
 void ep_stage_start_next(void *handle);
+void ep_stage_start_terminal(void *stage,int heavy,int powered);
 void ep_stage_start_disk(void *handle,int heavy,int byLift);
 void ep_stage_start_ramp(void *handle,int heavy);
 void ep_stage_start_east(void *handle,int heavy);
