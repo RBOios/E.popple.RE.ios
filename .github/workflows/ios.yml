@@ -19,7 +19,7 @@ permissions:
 
 jobs:
   ios:
-    runs-on: ${{ inputs.macos_runner == 'macos-15' && 'macos-15' || 'macos-15-intel' }}
+    runs-on: macos-15-intel
     timeout-minutes: 25
     steps:
       - name: Check out project
@@ -44,6 +44,15 @@ jobs:
           python3 Tests/test_pak.py "$RUNNER_TEMP/stage"
       - name: Build for iPhone and iPad
         run: bash Tools/build-ipa.sh
+      - name: Confirm MAP003 release version
+        run: |
+          python3 - <<'PY'
+          import plistlib, zipfile
+          with zipfile.ZipFile("build/EPPort-unsigned.ipa") as archive:
+              info = plistlib.loads(archive.read("Payload/EPPort.app/Info.plist"))
+              assert info["CFBundleShortVersionString"] == "0.8.7"
+              assert not any(x.lower().endswith((".exe", ".pak")) for x in archive.namelist())
+          PY
       - name: Upload unsigned IPA
         uses: actions/upload-artifact@v7
         with:
