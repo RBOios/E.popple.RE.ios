@@ -34,6 +34,93 @@ enum StartPoint: Int, CaseIterable {
     }
 }
 
+// The same list drives touch and gamepad navigation. Section identifiers
+// never enter the stage dispatcher, and retry keeps its own start point.
+struct TitleMenu {
+    enum Section: String, Hashable {
+        case home = "홈", stages = "구간 선택", training = "연습 모드"
+        case one = "MAP001", early = "MAP002 · 전반", late = "MAP002 · 후반"
+
+        var parent: Section {
+            switch self {
+            case .one, .early, .late: return .stages
+            default: return .home
+            }
+        }
+
+        var points: [StartPoint] {
+            switch self {
+            case .one: return [.next, .lift, .north, .returnPath]
+            case .early: return [.crossing, .rewards, .island, .west, .posts]
+            case .late: return [.candy, .east, .ramp, .disk, .terminal]
+            case .training: return [.solo, .pair]
+            default: return []
+            }
+        }
+    }
+
+    enum Item: Hashable {
+        case play(StartPoint)
+        case open(Section)
+    }
+
+    let available: Set<StartPoint>
+    private(set) var section = Section.home
+    private(set) var focus = Item.play(.first)
+
+    init(_ points: Set<StartPoint> = []) {
+        available = points.union([.first, .solo, .pair])
+    }
+
+    var items: [Item] {
+        switch section {
+        case .home:
+            var rows: [Item] = [.play(.first)]
+            if let latest = StartPoint.allCases.last(where: { $0.isStage && available.contains($0) }),
+               latest != .first {
+                rows += [.play(latest), .open(.stages)]
+            }
+            rows.append(.open(.training))
+            return rows
+        case .stages:
+            let groups: [Section] = [.one, .early, .late]
+            var rows = groups.filter { !available.isDisjoint(with: $0.points) }.map(Item.open)
+            for point in [StartPoint.boss1, .rain] where available.contains(point) {
+                rows.append(.play(point))
+            }
+            return rows
+        default:
+            return section.points.filter { available.contains($0) }.map(Item.play)
+        }
+    }
+
+    mutating func move(up: Bool) {
+        let rows = items
+        guard let i = rows.firstIndex(of: focus) else { return }
+        focus = rows[(i + (up ? rows.count - 1 : 1)) % rows.count]
+    }
+
+    mutating func select(_ item: Item) -> StartPoint? {
+        guard items.contains(item) else { return nil }
+        switch item {
+        case .play(let point):
+            focus = item
+            return point
+        case .open(let target):
+            section = target
+            focus = items.first ?? .play(.first)
+            return nil
+        }
+    }
+
+    mutating func back() -> Bool {
+        guard section != .home else { return false }
+        focus = .open(section)
+        section = section.parent
+        return true
+    }
+}
+
 /// One writer per app process. Scene changes and view creation never reset the file.
 final class SessionLog {
     static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"

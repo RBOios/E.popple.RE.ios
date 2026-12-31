@@ -46,7 +46,8 @@ private final class PracticeSession: ObservableObject {
     @Published var page = Page.title
     @Published var screen: CGImage?
     @Published var title: CGImage?
-    @Published var selected = 0
+    @Published private(set) var menu = TitleMenu()
+    private var lastStart = 0
     @Published var padCount = 0
     @Published var buttons = Set<PadKey>()
     @Published private(set) var touchRun = TouchRun()
@@ -95,6 +96,7 @@ private final class PracticeSession: ObservableObject {
                     self.stage = stage
                     let map = ep_stage_state(stage.engine)
                     self.state = map
+                    self.configureMenu(map)
                     self.stagePixels = [UInt8](repeating: 0, count: stage.width * stage.height * 4)
                     let background = stage.hd ? "HD" : (stage.background == nil ? "기본" : "PNG")
                     if map.pcMotion != 0 { SessionLog.record("MAP000 · PC 이동표 적용 · 달리기 및 공중 공격") }
@@ -180,6 +182,45 @@ private final class PracticeSession: ObservableObject {
         return PadKey.pressed(on: pad)
     }
 
+    private func configureMenu(_ map: EPStageState) {
+        var points = Set<StartPoint>()
+        if map.hasNext == 1 { points.formUnion([.next, .lift]) }
+        if map.hasNorth == 1 { points.formUnion([.north, .returnPath]) }
+        if map.hasCrossing == 1 { points.insert(.crossing) }
+        if map.hasSaws == 1 { points.insert(.rewards) }
+        if map.hasIsland == 1 { points.insert(.island) }
+        if map.hasWestRoute == 1 { points.insert(.west) }
+        if map.hasUpperRoute == 1 { points.insert(.posts) }
+        if map.hasTrade == 1 { points.insert(.candy) }
+        if map.hasEastRoute == 1 { points.insert(.east) }
+        if map.hasRamp == 1 { points.insert(.ramp) }
+        if map.hasDiskLift == 1 { points.insert(.disk) }
+        if map.hasTerminal == 1 { points.insert(.terminal) }
+        if map.hasBoss1 == 1 { points.insert(.boss1) }
+        if map.hasMap3 == 1 { points.insert(.rain) }
+        var updated = TitleMenu(points)
+        // The player may already have entered training during HD loading.
+        if menu.section == .training { _ = updated.select(.open(.training)) }
+        if case .play = menu.focus { _ = updated.select(menu.focus) }
+        menu = updated
+    }
+
+    func choose(_ item: TitleMenu.Item) {
+        notice = ""
+        if let point = menu.select(item) {
+            begin(point.rawValue)
+        } else {
+            sound("SELECT1")
+        }
+    }
+
+    func menuBack() {
+        if menu.back() {
+            notice = loadingError
+            sound("SELECT3")
+        }
+    }
+
     func titlePage() {
         SessionLog.record("타이틀로 복귀")
         page = .title
@@ -247,7 +288,7 @@ private final class PracticeSession: ObservableObject {
             let checkpoint = state.mapIndex == 2 || state.north >= 3 ? 6 : (state.north == 0 ? 4 : 5)
             begin(checkpoint, heavy: state.hero.heavy)
         }
-        else { begin(selected) }
+        else { begin(lastStart) }
     }
     func begin(_ index: Int, heavy: Int32 = 0, farBank: Bool = false) {
         guard let point = StartPoint(rawValue: index) else {
@@ -290,7 +331,7 @@ private final class PracticeSession: ObservableObject {
         } else {
             SessionLog.record(point.logEntry(farBank: farBank))
         }
-        selected = index
+        lastStart = index
         inStage = point.isStage
         pending = []
         buttons = []
@@ -408,29 +449,15 @@ private final class PracticeSession: ObservableObject {
                 }
             }
             if pressed.contains(.up) || pressed.contains(.down) {
-                var order = state.hasTrade == 1 ? [0, 3, 4, 5, 6, 7, 8, 9, 10, 1, 2] :
-                    state.hasIsland == 1 ? [0, 3, 4, 5, 6, 7, 8, 9, 1, 2] :
-                    state.hasSaws == 1 ? [0, 3, 4, 5, 6, 7, 8, 1, 2] :
-                    state.hasCrossing == 1 ? [0, 3, 4, 5, 6, 7, 1, 2] :
-                    state.hasNorth == 1 ? [0, 3, 4, 5, 6, 1, 2] :
-                    (state.hasNext == 1 ? [0, 3, 4, 1, 2] : [0, 1, 2])
-                if state.hasWestRoute == 1, let i = order.firstIndex(of: 10) {
-                    if state.hasMap3 == 1 { order.insert(18, at: i + 1) }
-                    if state.hasBoss1 == 1 { order.insert(17, at: i + 1) }
-                    if state.hasTerminal == 1 { order.insert(16, at: i + 1) }
-                    if state.hasDiskLift == 1 { order.insert(15, at: i + 1) }
-                    if state.hasRamp == 1 { order.insert(14, at: i + 1) }
-                    if state.hasEastRoute == 1 { order.insert(13, at: i + 1) }
-                    order.insert(11, at: i)
-                    if state.hasUpperRoute == 1 { order.insert(12, at: i + 1) }
-                }
-                let pos = order.firstIndex(of: selected) ?? 0
-                selected = order[(pos + (pressed.contains(.up) ? order.count - 1 : 1)) % order.count]
+                menu.move(up: pressed.contains(.up))
                 notice = ""
                 sound("SELECT1")
             }
-            if pressed.contains(.a) || pressed.contains(.start) { begin(selected) }
-            else if pressed.contains(.b) { dismiss() }
+            if pressed.contains(.b) {
+                if menu.section == .home { dismiss() } else { menuBack() }
+            } else if pressed.contains(.a) || pressed.contains(.start) {
+                choose(menu.focus)
+            }
         case .paused, .complete:
             if pressed.contains(.b) { titlePage() }
             else if pressed.contains(.a) || pressed.contains(.start) {
@@ -637,72 +664,7 @@ struct PracticeView: View {
                 }
                 .frame(width: wide ? size.width*0.5 : size.width, height: wide ? size.height : size.height*0.4)
                 .clipped()
-                ScrollView {
-                    VStack(alignment: .leading, spacing: size.height<450 ? 9 : 17) {
-                        Text("ELECTRONIC").tracking(4).font(.system(.subheadline, design: .rounded).bold())
-                            .foregroundStyle(amber)
-                        Text("POPPLE").font(.system(size: min(76,size.width*0.11,size.height*0.16),
-                                                     weight: .black, design: .rounded)).italic()
-                            .foregroundStyle(.white).shadow(color: .purple, radius: 0, y: 4)
-                        Text((session.state.hasThird == 1 ? "MAP000 → 002" : session.state.hasNext == 1 ? "MAP000 → 001" : "MAP000") + "  /  iOS \(SessionLog.version)").font(.subheadline.bold()).foregroundStyle(.mint)
-                        choice(0, session.ready ? "첫 맵 · 1인 시험 플레이" : "첫 맵 준비 중…", "play.fill")
-                            .disabled(!session.ready || session.stage == nil)
-                        if session.state.hasNext == 1 {
-                            choice(3, "MAP001 바로 시작", "arrow.right.circle.fill")
-                            choice(4, "첫 리프트 위에서 시작", "arrow.up.to.line")
-                            if session.state.hasNorth == 1 {
-                                choice(5, "북쪽 전투 바로 시작", "scope")
-                                choice(6, "열쇠 획득 후 시작", "key.fill")
-                            }
-                        }
-                        if session.state.hasCrossing == 1 {
-                            choice(7, "MAP002 전투 바로 시작", "scope")
-                        }
-                        if session.state.hasSaws == 1 {
-                            choice(8, "MAP002 아이템부터 시작", "gift.fill")
-                        }
-                        if session.state.hasIsland == 1 {
-                            choice(9, "MAP002 디스크 전투 후 시작", "figure.walk")
-                        }
-                        if session.state.hasWestRoute == 1 {
-                            choice(11, "MAP002 서쪽 길부터 시작", "arrow.left.circle.fill")
-                        }
-                        if session.state.hasUpperRoute == 1 {
-                            choice(12, "MAP002 윗길부터 시작", "arrow.up.left.circle.fill")
-                        }
-                        if session.state.hasTrade == 1 {
-                            choice(10, "MAP002 사탕부터 시작", "gift.fill")
-                        }
-                        if session.state.hasEastRoute == 1 {
-                            choice(13, "MAP002 동쪽 길부터 시작", "arrow.up.right.circle.fill")
-                        }
-                        if session.state.hasRamp == 1 {
-                            choice(14, "MAP002 컨베이어부터 시작", "arrow.up.forward.square.fill")
-                        }
-                        if session.state.hasDiskLift == 1 {
-                            choice(15, "MAP002 디스크 열쇠 획득 후 시작", "key.fill")
-                        }
-                        if session.state.hasTerminal == 1 {
-                            choice(16, "MAP002 두 번째 디스크 열쇠 획득 후 시작", "key.2.on.ring.fill")
-                        }
-                        if session.state.hasBoss1 == 1 {
-                            choice(17, "첫 보스전부터 시작 · 하드디스크", "internaldrive.fill")
-                        }
-                        if session.state.hasMap3 == 1 {
-                            choice(18, "MAP003 입구부터 시작 · 볼트와 너트", "cloud.rain.fill")
-                        }
-                        choice(1, "혼자 연습", "person.fill")
-                        choice(2, "둘이서 연습", "person.2.fill")
-                        Text(session.notice.isEmpty ? padHint : session.notice)
-                            .foregroundStyle(session.notice.isEmpty ? Color.secondary : amber)
-                            .font(.footnote).fixedSize(horizontal: false, vertical: true)
-                        Text(graphicsHint)
-                            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    }
-                    .padding(size.height<450 ? 12 : 22)
-                    .frame(maxWidth: 460, minHeight: wide ? size.height : size.height*0.6)
-                    .frame(maxWidth: .infinity)
-                }
+                menuPanel(compact: size.height < 520, height: wide ? size.height : size.height * 0.6)
             }
             Button { dismiss() } label: {
                 Image(systemName: "xmark").font(.headline).frame(width: 44,height: 44)
@@ -714,18 +676,112 @@ struct PracticeView: View {
         if session.padCount == 0 { return "터치로 혼자 연습할 수 있어요. 둘이서 하려면 게임패드를 연결하세요." }
         return session.padCount == 1 ? "둘이서 하기  ·  1P 터치 / 2P 게임패드" : "둘이서 하기  ·  1P 첫 번째 패드 / 2P 두 번째 패드"
     }
-    private func choice(_ index: Int, _ text: String, _ icon: String) -> some View {
-        let hot = session.selected == index
-        return Button { session.begin(index) } label: {
-            HStack {
-                Image(systemName: icon).frame(width: 28)
-                Text(text)
-                Spacer()
-                Image(systemName: "chevron.right")
+    private func menuPanel(compact: Bool, height: CGFloat) -> some View {
+        let menu = session.menu
+        return VStack(spacing: 0) {
+            if menu.section == .home {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("ELECTRONIC POPPLE")
+                        .font(.system(size: compact ? 18 : 24, weight: .black, design: .rounded))
+                        .italic().foregroundStyle(.white)
+                    Spacer(minLength: 4)
+                    Text("v" + SessionLog.version).font(.caption.monospacedDigit().bold()).foregroundStyle(.mint)
+                }
+                .lineLimit(1).minimumScaleFactor(0.7)
+                .padding(.bottom, compact ? 8 : 14)
+            } else {
+                HStack {
+                    Button { session.menuBack() } label: {
+                        Label("이전", systemImage: "chevron.left")
+                            .font(.subheadline.bold()).frame(minWidth: 60, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }.foregroundStyle(.mint)
+                    Spacer()
+                    Text(menu.section.rawValue).font(.headline).foregroundStyle(.white)
+                }
             }
-            .font(.headline).padding(.horizontal, 16).frame(minHeight: 46)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: compact ? 6 : 12) {
+                        ForEach(menu.items, id: \.self) { item in
+                            menuButton(item).id(item)
+                        }
+                        if !session.notice.isEmpty {
+                            Text(session.notice).font(.footnote).foregroundStyle(amber)
+                        } else if menu.section == .training {
+                            Text(padHint).font(.footnote).foregroundStyle(.secondary)
+                        } else if menu.section == .home && session.ready {
+                            Text(graphicsHint).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.bottom, 6)
+                }
+                .id(menu.section)
+                .onChange(of: menu.focus) { item in proxy.scrollTo(item) }
+                .onAppear { proxy.scrollTo(menu.focus) }
+            }
+        }
+        .padding(.horizontal, compact ? 12 : 22)
+        .padding(.top, compact ? 6 : 16)
+        .frame(maxWidth: 460)
+        .frame(maxWidth: .infinity)
+        .frame(height: height)
+    }
+
+    private func menuButton(_ item: TitleMenu.Item) -> some View {
+        let hot = session.menu.focus == item
+        let disabled = item == .play(.first) && (!session.ready || session.stage == nil)
+        let (text, icon) = menuLabel(item)
+        let shortcut = session.menu.section == .home && item != .play(.first)
+        return Button { session.choose(item) } label: {
+            HStack(spacing: 10) {
+                Image(systemName: icon).frame(width: 24)
+                Text(text).multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+                if case .open = item {
+                    Image(systemName: "chevron.right").font(.footnote.bold())
+                } else if shortcut {
+                    Text("최신").font(.caption.bold())
+                        .padding(.horizontal, 8).padding(.vertical, 3)
+                        .background((hot ? Color.black : Color.mint).opacity(0.15), in: Capsule())
+                }
+            }
+            .font(.headline).padding(.horizontal, 14).padding(.vertical, 6)
+            .frame(maxWidth: .infinity, minHeight: 46)
             .foregroundStyle(hot ? Color.black : Color.white)
             .background(hot ? amber : Color.white.opacity(0.13), in: RoundedRectangle(cornerRadius: 12))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).disabled(disabled).opacity(disabled ? 0.55 : 1)
+    }
+
+    private func menuLabel(_ item: TitleMenu.Item) -> (String, String) {
+        switch item {
+        case .open(let group):
+            return (group.rawValue, group == .training ? "gamecontroller.fill" : "square.grid.2x2.fill")
+        case .play(let point):
+            switch point {
+            case .first: return (session.ready ? "처음부터 시작" : "준비 중…", "play.fill")
+            case .solo: return ("혼자 연습", "person.fill")
+            case .pair: return ("둘이서 연습", "person.2.fill")
+            case .next: return ("MAP001 입구", "arrow.right.circle.fill")
+            case .lift: return ("첫 리프트 위", "arrow.up.to.line")
+            case .north: return ("북쪽 전투", "scope")
+            case .returnPath: return ("열쇠 획득 후", "key.fill")
+            case .crossing: return ("첫 발판 전투", "scope")
+            case .rewards: return ("배터리와 지뢰", "gift.fill")
+            case .island: return ("디스크 전투 후", "figure.walk")
+            case .west: return ("서쪽 길", "arrow.left.circle.fill")
+            case .posts: return ("윗길", "arrow.up.left.circle.fill")
+            case .candy: return ("사탕 기둥", "gift.fill")
+            case .east: return ("동쪽 길", "arrow.up.right.circle.fill")
+            case .ramp: return ("컨베이어", "arrow.up.forward.square.fill")
+            case .disk: return ("첫 디스크 열쇠 획득 후", "key.fill")
+            case .terminal: return ("두 번째 디스크 열쇠 획득 후", "key.2.on.ring.fill")
+            case .boss1: return ("첫 보스 · 하드디스크", "internaldrive.fill")
+            case .rain: return ("MAP003 · 볼트와 너트", "cloud.rain.fill")
+            }
         }
     }
     private func room(_ size: CGSize) -> some View {
@@ -819,7 +875,7 @@ struct PracticeView: View {
         if graphics == nil { return "기본 화면입니다. 홈에서 HD 자료를 연결할 수 있습니다." }
         if !session.ready { return "MAP000 HD 그래픽을 준비하고 있습니다." }
         if session.stage == nil { return "홈에서 HD 자료를 확인하세요." }
-        if session.state.hasMap3 == 1 { return "HD 0.8.7 연결됨  ·  첫 보스를 쓰러뜨리면 MAP003으로 이어져요." }
+        if session.state.hasMap3 == 1 { return "HD 0.8.7  ·  MAP000 ~ MAP003 입구" }
         if session.state.hasBoss1 == 1 { return "HD 0.8.6 연결됨  ·  첫 보스 하드디스크에 도전할 수 있어요." }
         if session.state.hasTerminal == 1 { return "HD 0.8.5 연결됨  ·  두 번째 디스크 열쇠로 서쪽 리프트를 작동할 수 있어요." }
         if session.state.hasDiskLift == 1 { return "HD 0.8.4 연결됨  ·  중앙 리프트를 타고 두 번째 디스크 열쇠를 얻을 수 있어요." }

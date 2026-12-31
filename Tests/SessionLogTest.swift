@@ -2,7 +2,54 @@ import Foundation
 
 @main
 struct SessionLogTest {
+    private static func checkMenu() {
+        func visit(_ menu: TitleMenu, depth: Int) -> Set<StartPoint> {
+            let rows = menu.items
+            precondition(depth <= 2 && !rows.isEmpty && rows.count <= 5)
+            precondition(Set(rows).count == rows.count && rows.first == menu.focus)
+            var cursor = menu
+            cursor.move(up: true)
+            precondition(cursor.focus == rows.last)
+            cursor.move(up: false)
+            var found = Set<StartPoint>()
+            for row in rows {
+                precondition(cursor.focus == row)
+                var child = cursor
+                let point = child.select(row)
+                switch row {
+                case .play(let expected):
+                    precondition(point == expected && child.section == menu.section)
+                    found.insert(expected)
+                case .open(let section):
+                    precondition(point == nil && child.section == section)
+                    found.formUnion(visit(child, depth: depth + 1))
+                    precondition(child.back() && child.focus == row && child.section == menu.section)
+                }
+                cursor.move(up: false)
+            }
+            precondition(cursor.focus == menu.focus)
+            return found
+        }
+        var basic = TitleMenu()
+        precondition(basic.items == [.play(.first), .open(.training)])
+        precondition(!basic.back())
+        precondition(basic.select(.play(.rain)) == nil && basic.focus == .play(.first))
+        for last in 2...18 {
+            let points = Set(StartPoint.allCases.filter { $0.rawValue <= last })
+            let menu = TitleMenu(points)
+            precondition(visit(menu, depth: 0) == points)
+            if last > 2 { precondition(menu.items[1] == .play(StartPoint(rawValue: last)!)) }
+        }
+        let full = TitleMenu(Set(StartPoint.allCases))
+        precondition(full.items == [.play(.first), .play(.rain), .open(.stages), .open(.training)])
+        var stages = full
+        _ = stages.select(.open(.stages))
+        precondition(stages.items == [.open(.one), .open(.early), .open(.late), .play(.boss1), .play(.rain)])
+        print("Title menu: all 19 destinations, legacy packs, navigation, wrap and back OK")
+    }
+
     static func main() throws {
+        checkMenu()
         // The former entries[index] lookup crashed on menu IDs 10 and 11.
         for id in 0...18 {
             guard let point = StartPoint(rawValue: id) else { fatalError("Missing start point") }
