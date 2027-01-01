@@ -60,7 +60,10 @@ struct Control {
             int z=t.support(x/256,y/256);
             if(t.rainRoute) {
                 int px=x/256,py=y/256;
-                if(t.rainRoute==16) {
+                if(t.rainRoute>=45) {
+                    if(px<1568 || py<1080 || py>1111 || (z!=412 && z!=428))return false;
+                    if(std::abs(z-ground)<=16)ground=z;
+                } else if(t.rainRoute==16) {
                     if(px<1100 || py<904 || py>942 || z!=780)return false;
                 } else if(t.rainRoute==35) {
                     if(px<1080 || py<992 || py>1045 || z!=620)return false;

@@ -415,7 +415,7 @@ static void checkRain(Game &game,bool heavy,int hp,Bytes &buf) {
                             assert(!v.complete && bool(v.rainSecondKey)==(i>=15));
                             game.tick(0);
                         }
-                        assert(v.rainPhase==39 && v.complete==1 && v.rainSecondKey);
+                        assert(v.rainPhase==39 && v.complete==!v.hasRainEast && v.rainSecondKey);
                         assert(h.hp==hp && h.heavy==heavy && v.rainKey && v.specialKey);
                         assert(ep_stage_draw(&game,buf.data(),int(buf.size()),0));
                     };
@@ -424,6 +424,48 @@ static void checkRain(Game &game,bool heavy,int hp,Bytes &buf) {
                     assert(h.hp==8 && v.rainPhase==27 && v.rainKey && !v.rainSecondKey);
                     lower(true);
                     std::puts("MAP003 lower route, event, skip, two disks and restart OK");
+                    if(v.hasRainEast) {
+                        auto across=[&]() {
+                            assert(!v.complete && v.rainPhase==39 && v.rainKey && v.rainSecondKey && v.specialKey);
+                            assert(h.heavy==heavy && h.x==1091 && v.remaining==8);
+                            int hp=h.hp;
+                            for(int i=0;i<120 && h.x<1145;++i)game.tick(walk);
+                            jumpTo(41);
+                            for(int i=0;i<15;++i)game.tick(EP_LEFT);
+                            assert(h.x==1172);
+                            for(int i=0;i<45;++i)game.tick(walk);
+                            assert(h.x==1242);
+                            jumpTo(43);
+                            for(int i=0;i<120;++i)game.tick(EP_JUMP);
+                            assert(v.rainPhase==43 && h.x==1434);
+                            game.tick(0);
+                            assert(game.tick(EP_JUMP)&EP_SOUND_JUMP);
+                            for(int i=1;i<42;++i) {
+                                game.tick(0);
+                                assert(ep_stage_draw(&game,buf.data(),int(buf.size()),0));
+                            }
+                            assert(v.rainPhase==45 && h.x==1570 && game.control.ground==412 && hp==h.hp);
+                        };
+                        across();
+                        fight(45);
+                        for(int i=0;i<460 && v.rainPhase==46;++i)game.tick(walk);
+                        assert(v.rainPhase==47 && v.remaining==7);
+                        fight(47);fight(48);
+                        for(int i=0;i<460 && !v.complete;++i)game.tick(walk);
+                        assert(v.rainPhase==50 && v.complete==1 && !v.remaining && v.defeated==38);
+                        assert(h.hp>0 && v.rainKey && v.rainSecondKey && v.specialKey);
+                        assert(ep_stage_draw(&game,buf.data(),int(buf.size()),0));
+                        ep_stage_start_rain_east(&game,heavy);
+                        across();
+                        for(int i=0;i<2000 && !v.complete;++i)game.tick(0);
+                        assert(v.complete<0 && !h.hp);
+                        ep_stage_start_rain_east(&game,heavy);
+                        assert(v.rainPhase==39 && !v.complete && v.rainKey && v.rainSecondKey && h.hp==8);
+                        std::puts("MAP003 twin belts, motor, nuts, bolts, stairs, KO and retry OK");
+                    } else {
+                        ep_stage_start_rain_east(&game,heavy);
+                        assert(v.complete==1 && v.rainPhase==39);
+                    }
                 } else {
                     ep_stage_start_rain_lower(&game,heavy);
                     assert(v.rainPhase==27 && v.complete==1 && !v.rainSecondKey);

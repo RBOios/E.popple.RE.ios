@@ -224,7 +224,7 @@ struct Bank {
                 }
                 if(name=="TALK2X") {
                     images.emplace(part.id,src.image(std::string("dialogue/FNT2X")+label));
-                } else if(name=="BTRANSX" || name=="REGISTX" || name=="DIODX" || name=="CONDENSX") {
+                } else if(name=="BTRANSX" || name=="REGISTX" || name=="DIODX" || name=="CONDENSX" || name=="MOTORX") {
                     require(images.size()<128,formatError);
                     images.emplace(part.id,src.fitted(name+label));
                 } else images.emplace(part.id,src.image("characters/"+name+label,0,0,rects[part.id]));
@@ -551,8 +551,8 @@ struct Pack {
     std::array<Image,6> stairs;
     bool extended() const {return moves[0].extra.enabled();}
     bool stageEnemies=false;
-    Bank cast[14];
-    Image rainMap,rainSky,rainBelts,rainGate,rainKeyMap,rainLowerMap;
+    Bank cast[15];
+    Image rainMap,rainSky,rainBelts,rainGate,rainKeyMap,rainLowerMap,rainEastMap;
     std::array<Image,7> rainArrows;
     Floor rainFloor;
     Layout rainLayout;
@@ -585,6 +585,13 @@ struct Pack {
                         guests.add(874,936);guests.add(971,971);
                         guests.add(1000,1026);guests.add(1272,1272);
                         guests.load(src,"E3CHARDX");
+                        if(src.has(src.paths.art()+"stage-maps/MAP003-east.png")) {
+                            src.remaining+=1536*800*4+2*1024*1024;
+                            rainEastMap=src.image("stage-maps/MAP003-east",1536,800);
+                            auto &motor=cast[14];
+                            motor.add(0,23);motor.add(266,370);motor.add(372,394);
+                            motor.load(src,"MOTORX");
+                        }
                     }
                 }
             }
