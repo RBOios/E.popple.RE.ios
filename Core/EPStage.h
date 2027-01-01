@@ -24,7 +24,7 @@ typedef struct {
     int hasThird; // HD MAP002 entry available
     int hasCrossing, crossing; // 1 Tracers, 2 gap, 3 far bank, 4 ambush, 5 drops or legacy clear, 6 saws, 7 discs, 8 clear
     int hasSaws,drops,mines,planted; // drops bit 0 energy, bit 1 mine
-    int pickupTarget,picking; // 1 energy, 2 mine, 3 candy, 4 special key, 5 small battery, 6 east disk, 7 center disk, 0 none
+    int pickupTarget,picking; // 1 energy, 2 mine, 3 candy, 4 special key, 5 small battery, 6 east disk, 7 center disk, 8 MAP003 disk, 0 none
     int pickupNotice,healed; // ticks left for the last pickup, actual HP gained (-1 for mine)
     int hasIsland,dialogue; // crossing 8 path, 9 approach, 10 dialogue, 11 return or legacy clear
     int hasTrade,candy,specialKey; // 12 climb, 13 return shortcut, 14 deliver, 15 approach, 16 talk, 17 reward, 18 collect, 19 return or legacy clear
@@ -39,6 +39,7 @@ typedef struct {
     int hasMap3,rainPhase; // MAP003: entry, first group, second group, nut, conveyor
     int hasRainBelts; // rainPhase 6 mount, 7 belt, 8 guards, 9 approach, 10 belt, 11 landing
     int hasRainGate; // 11 west nut, 12 stairs, 13 bolts, 14 east nut, 15 door, 16 clear
+    int hasRainKey,rainKey; // 16 ledge, 17 drop, 18 approach, 19..20 bolts, 21..24 climb, 25 handoff, 26 disk, 27 clear
     int guide; // EP_GUIDE_* for the path above the lift
 } EPStageState;
 enum {
@@ -66,6 +67,7 @@ int ep_stage_attach_hd(void *handle, const char *root, EPStagePNG decode, char *
 enum { EP_HD_W=640, EP_HD_H=400 };
 void ep_stage_reset(void *handle);
 void ep_stage_start_next(void *handle);
+void ep_stage_start_rain_key(void *stage,int heavy);
 void ep_stage_start_rain_gate(void *stage,int heavy);
 void ep_stage_start_belts(void *stage,int heavy);
 void ep_stage_start_map3(void *stage,int heavy);

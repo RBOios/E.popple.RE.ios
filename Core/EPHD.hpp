@@ -521,11 +521,13 @@ struct Pack {
             cast[5].load(src,"DIODX");
             loadThird(src);
         }
+        const bool rainDisk=src.has(src.paths.art()+"stage-maps/MAP003-key.png");
         for(int k=westRoute?14:saws?29:473;k<=(trade?1547:north?589:576);k++) {
             if(k==28)continue;
             const bool disk=ramp.w && k>=1355 && k<=1366;
             const bool center=diskTop.w && k>=1370 && k<=1375;
-            if(!disk && !center && k>589 && (k<1377 || k>1404) && k!=1547)continue;
+            const bool reward=rainDisk && k>=1452 && k<=1463;
+            if(!reward && !disk && !center && k>589 && (k<1377 || k>1404) && k!=1547)continue;
             if(k<473 && k>42 && k!=83 && (k<193 || k>222))continue;
             if(k==577)continue;
             if(k>555 && k<565)continue;
@@ -536,7 +538,7 @@ struct Pack {
             for(int j=0;j<n;++j) {
                 size_t at=30+1566*5+6*(start+j);
                 int id=word(data,at),x=int16_t(word(data,at+2)),y=int16_t(word(data,at+4));
-                bool valid=center?id==560+k-1370:disk?id==548+k-1355:k==1547?id==176:k>=1377?(id>=575 && id<=581):k>=473?(id>=410 && id<=522):((id>=10 && id<=25) || (id>=82 && id<=87));
+                bool valid=reward?id==620:center?id==560+k-1370:disk?id==548+k-1355:k==1547?id==176:k>=1377?(id>=575 && id<=581):k>=473?(id>=410 && id<=522):((id>=10 && id<=25) || (id>=82 && id<=87));
                 require(valid && std::abs(x)<=128 && std::abs(y)<=128,formatError);
                 frame.push_back({id,x,y});
                 if(!items.images.count(id))
@@ -547,8 +549,8 @@ struct Pack {
     std::array<Image,6> stairs;
     bool extended() const {return moves[0].extra.enabled();}
     bool stageEnemies=false;
-    Bank cast[12];
-    Image rainMap,rainSky,rainBelts,rainGate;
+    Bank cast[13];
+    Image rainMap,rainSky,rainBelts,rainGate,rainKeyMap;
     std::array<Image,7> rainArrows;
     Floor rainFloor;
     Layout rainLayout;
@@ -566,6 +568,13 @@ struct Pack {
             if(src.has(src.paths.art()+"stage-maps/MAP003-gate.png")) {
                 src.remaining+=5*1024*1024;
                 rainGate=src.image("stage-maps/MAP003-gate",1536,800);
+                if(src.has(src.paths.art()+"stage-maps/MAP003-key.png")) {
+                    require(items.frames.count(1452),formatError);
+                    src.remaining+=8*1024*1024;
+                    rainKeyMap=src.image("stage-maps/MAP003-key",1536,800);
+                    cast[12].add(338,385);cast[12].add(387,440);
+                    cast[12].load(src,"E3CHARX");
+                }
             }
             for(int i=0;i<7;++i) {
                 auto &a=rainArrows[i];

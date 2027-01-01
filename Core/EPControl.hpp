@@ -31,6 +31,7 @@ struct Control {
         bool eastOpen=false;
         int upper=0,north=0,crossing=0;
         bool island=false,rainDeck=false,rainStairs=false;
+        int rainRoute=0;
         bool islandPath() const {return crossing==8 || crossing==11 || crossing==14 || crossing==18 || crossing==19;}
         int height(int x,int y) const {
             // The intact bridge covers a diagonal void on FLOOR2.
@@ -57,7 +58,14 @@ struct Control {
         const int fy=std::clamp(h.y*256+ry+vy,0,(t.map.height-1)*256);
         auto take=[&](int x,int y) {
             int z=t.support(x/256,y/256);
-            if(t.rainStairs) {
+            if(t.rainRoute) {
+                int px=x/256,py=y/256;
+                if(t.rainRoute==16) {
+                    if(px<1100 || py<904 || py>942 || z!=780)return false;
+                } else if(t.rainRoute==26) {
+                    if(px<1416 || py<856 || py>883 || z!=732)return false;
+                } else if(px<1224 || py<920 || py>947 || z!=676)return false;
+            } else if(t.rainStairs) {
                 int px=x/256,py=y/256;
                 if(px<796 || py<904 || py>=(px>=1096?944:928) || z<716 || z>780)return false;
             } else if(t.rainDeck) {

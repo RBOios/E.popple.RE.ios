@@ -352,8 +352,51 @@ static void checkRain(Game &game,bool heavy,int hp,Bytes &buf) {
             fight(13);fight(14);
             for(int i=0;i<330 && h.x<1120;++i)game.tick(walk);
             assert(h.x==1120 && !v.remaining && !v.complete && game.control.ground==780);
-            for(int i=0;i<55 && !v.complete;++i)game.tick(EP_UP);
-            assert(v.rainPhase==16 && v.complete==1 && v.defeated==20 && v.specialKey);
+            for(int i=0;i<55 && v.rainPhase==15;++i)game.tick(EP_UP);
+            assert(v.rainPhase==16 && v.defeated==20 && v.specialKey);
+            if(v.hasRainKey) {
+                assert(!v.complete && h.heavy==heavy && v.remaining==10);
+                auto jumpTo=[&](int phase) {
+                    assert(game.tick(EP_JUMP)&EP_SOUND_JUMP);
+                    for(int i=1;i<32;++i)game.tick(0);
+                    assert(v.rainPhase==phase && !h.z);
+                    assert(ep_stage_draw(&game,buf.data(),int(buf.size()),0));
+                };
+                auto approach=[&] {
+                    for(int i=0;i<120 && h.x<1180;++i)game.tick(walk);
+                    jumpTo(18);
+                    for(int i=0;i<120 && v.rainPhase==18;++i)game.tick(walk);
+                    assert(v.rainPhase==19);
+                };
+                approach();
+                fight(19);fight(20);
+                assert(v.defeated==30 && !v.remaining && !v.rainKey);
+                for(int i=0;i<45;++i)game.tick(0);
+                for(int i=0;i<250 && h.x<1380;++i)game.tick(walk);
+                jumpTo(23);jumpTo(25);
+                for(int i=1;i<=54;++i) {
+                    unsigned ev=game.tick(0);
+                    assert(bool(ev&EP_SOUND_PICK)==(i==44));
+                    assert(ep_stage_draw(&game,buf.data(),int(buf.size()),0));
+                }
+                assert(v.rainPhase==26 && !game.pickupTarget());
+                for(int i=0;i<60 && h.x<1467;++i)game.tick(walk);
+                assert(game.pickupTarget()==8);
+                game.tick(EP_HIT);
+                for(int i=1;i<35;++i)game.tick(0);
+                assert(v.rainPhase==27 && v.complete==1 && v.rainKey && v.specialKey);
+                ep_stage_start_rain_key(&game,heavy);
+                assert(v.rainPhase==16 && !v.complete && !v.rainKey && h.hp==8 && h.heavy==heavy);
+                approach();
+                for(int i=0;i<2200 && !v.complete;++i)game.tick(0);
+                assert(v.complete<0 && !h.hp);
+                ep_stage_start_rain_key(&game,heavy);
+                assert(v.rainPhase==16 && h.hp==8 && v.specialKey && v.remaining==10);
+                std::puts("MAP003 east ledge, 10 bolts, condenser, first disk, KO and retry OK");
+            } else {
+                ep_stage_start_rain_key(&game,heavy);
+                assert(v.rainPhase==16 && v.complete==1);
+            }
             assert(ep_stage_draw(&game,buf.data(),int(buf.size()),0));
             ep_stage_start_rain_gate(&game,heavy);
             assert(v.rainPhase==11 && h.heavy==heavy && h.hp==8 && v.remaining==7);
