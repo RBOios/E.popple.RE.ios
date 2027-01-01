@@ -62,7 +62,11 @@ struct Control {
                 int px=x/256,py=y/256;
                 if(t.rainRoute==16) {
                     if(px<1100 || py<904 || py>942 || z!=780)return false;
-                } else if(t.rainRoute==26) {
+                } else if(t.rainRoute==35) {
+                    if(px<1080 || py<992 || py>1045 || z!=620)return false;
+                } else if(t.rainRoute==38) {
+                    if(px<1072 || py<1052 || py>1078 || z!=407)return false;
+                } else if(t.rainRoute==26 || t.rainRoute==27) {
                     if(px<1416 || py<856 || py>883 || z!=732)return false;
                 } else if(px<1224 || py<920 || py>947 || z!=676)return false;
             } else if(t.rainStairs) {

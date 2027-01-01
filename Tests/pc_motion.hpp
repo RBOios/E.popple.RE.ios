@@ -384,7 +384,50 @@ static void checkRain(Game &game,bool heavy,int hp,Bytes &buf) {
                 assert(game.pickupTarget()==8);
                 game.tick(EP_HIT);
                 for(int i=1;i<35;++i)game.tick(0);
-                assert(v.rainPhase==27 && v.complete==1 && v.rainKey && v.specialKey);
+                assert(v.rainPhase==27 && v.rainKey && v.specialKey);
+                if(v.hasRainLower) {
+                    auto lower=[&](bool skip) {
+                        assert(!v.complete && !v.rainSecondKey && h.heavy==heavy);
+                        auto left=[&](int x) {
+                            for(int i=0;i<220 && h.x>x;++i)game.tick(EP_LEFT|EP_TOUCH_MOVE);
+                            assert(h.x<=x);
+                        };
+                        int hp=h.hp;
+                        left(1435);jumpTo(29);jumpTo(31);
+                        left(1240);jumpTo(33);jumpTo(35);
+                        left(1120);
+                        assert(game.tick(EP_JUMP)&EP_SOUND_JUMP);
+                        for(int i=1;i<56;++i) {
+                            game.tick(EP_JUMP);
+                            assert(ep_stage_draw(&game,buf.data(),int(buf.size()),0));
+                        }
+                        assert(v.rainPhase==37 && !v.pickupTarget && game.control.ground==407);
+                        for(int i=0;i<108 && v.rainPhase==37;++i) {
+                            game.tick(skip && i==16?EP_HIT:0);
+                            assert(ep_stage_draw(&game,buf.data(),int(buf.size()),0));
+                            if(skip && i==16)assert(v.rainPhase==38);
+                        }
+                        assert(v.rainPhase==38 && !v.picking && !v.rainSecondKey);
+                        left(1091);
+                        assert(v.pickupTarget==9);
+                        game.tick(EP_HIT);
+                        for(int i=1;i<35;++i) {
+                            assert(!v.complete && bool(v.rainSecondKey)==(i>=15));
+                            game.tick(0);
+                        }
+                        assert(v.rainPhase==39 && v.complete==1 && v.rainSecondKey);
+                        assert(h.hp==hp && h.heavy==heavy && v.rainKey && v.specialKey);
+                        assert(ep_stage_draw(&game,buf.data(),int(buf.size()),0));
+                    };
+                    lower(false);
+                    ep_stage_start_rain_lower(&game,heavy);
+                    assert(h.hp==8 && v.rainPhase==27 && v.rainKey && !v.rainSecondKey);
+                    lower(true);
+                    std::puts("MAP003 lower route, event, skip, two disks and restart OK");
+                } else {
+                    ep_stage_start_rain_lower(&game,heavy);
+                    assert(v.rainPhase==27 && v.complete==1 && !v.rainSecondKey);
+                }
                 ep_stage_start_rain_key(&game,heavy);
                 assert(v.rainPhase==16 && !v.complete && !v.rainKey && h.hp==8 && h.heavy==heavy);
                 approach();

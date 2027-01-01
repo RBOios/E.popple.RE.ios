@@ -5,7 +5,7 @@ import Foundation
 enum StartPoint: Int, CaseIterable {
     case first = 0, solo = 1, pair = 2, next = 3, lift = 4, north = 5
     case returnPath = 6, crossing = 7, rewards = 8, island = 9
-    case candy = 10, west = 11, posts = 12, east = 13, ramp = 14, disk = 15, terminal = 16, boss1 = 17, rain = 18, belts = 19, rainGate = 20, rainDisk = 21
+    case candy = 10, west = 11, posts = 12, east = 13, ramp = 14, disk = 15, terminal = 16, boss1 = 17, rain = 18, belts = 19, rainGate = 20, rainDisk = 21, rainLower = 22
 
     var isStage: Bool { self != .solo && self != .pair }
 
@@ -23,6 +23,7 @@ enum StartPoint: Int, CaseIterable {
         case .island: return "MAP002 디스크 전투 후 시작"
         case .candy: return "MAP002 사탕부터 시작"
         case .west: return farBank ? "MAP002 무너지는 다리부터 시작" : "MAP002 서쪽 길부터 시작"
+        case .rainLower: return "MAP003 첫 디스크 열쇠 획득 후 시작"
         case .rainDisk: return "MAP003 위층 출입문에서 시작"
         case .rainGate: return "MAP003 위층 계단에서 시작"
         case .belts: return "MAP003 보라색 컨베이어에서 시작"
@@ -56,7 +57,7 @@ struct TitleMenu {
             case .one: return [.next, .lift, .north, .returnPath]
             case .early: return [.crossing, .rewards, .island, .west, .posts]
             case .late: return [.candy, .east, .ramp, .disk, .terminal]
-            case .three: return [.rain, .belts, .rainGate, .rainDisk]
+            case .three: return [.rain, .belts, .rainGate, .rainDisk, .rainLower]
             case .training: return [.solo, .pair]
             default: return []
             }
@@ -90,7 +91,7 @@ struct TitleMenu {
             let groups: [Section] = [.one, .early, .late]
             var rows = groups.filter { !available.isDisjoint(with: $0.points) }.map(Item.open)
             if available.contains(.boss1) { rows.append(.play(.boss1)) }
-            if available.contains(.belts) || available.contains(.rainGate) || available.contains(.rainDisk) { rows.append(.open(.three)) }
+            if Section.three.points.dropFirst().contains(where: available.contains) { rows.append(.open(.three)) }
             else if available.contains(.rain) { rows.append(.play(.rain)) }
             return rows
         default:

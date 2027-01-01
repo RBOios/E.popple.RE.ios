@@ -197,6 +197,7 @@ private final class PracticeSession: ObservableObject {
         if map.hasDiskLift == 1 { points.insert(.disk) }
         if map.hasTerminal == 1 { points.insert(.terminal) }
         if map.hasBoss1 == 1 { points.insert(.boss1) }
+        if map.hasRainLower == 1 { points.insert(.rainLower) }
         if map.hasRainKey == 1 { points.insert(.rainDisk) }
         if map.hasRainGate == 1 { points.insert(.rainGate) }
         if map.hasRainBelts == 1 { points.insert(.belts) }
@@ -241,6 +242,10 @@ private final class PracticeSession: ObservableObject {
     func restart() {
         if canRetryUpper {
             if state.mapIndex == 3 {
+                if state.hasRainLower == 1 && state.rainPhase >= 27 {
+                    begin(StartPoint.rainLower.rawValue, heavy: state.hero.heavy)
+                    return
+                }
                 if state.hasRainKey == 1 && state.rainPhase >= 16 {
                     begin(StartPoint.rainDisk.rawValue, heavy: state.hero.heavy)
                     return
@@ -327,6 +332,7 @@ private final class PracticeSession: ObservableObject {
             case .island: ep_stage_start_island(stage.engine, heavy)
             case .candy: ep_stage_start_trade(stage.engine, heavy)
             case .west: ep_stage_start_west(stage.engine, heavy, farBank ? 1 : 0)
+            case .rainLower: ep_stage_start_rain_lower(stage.engine, heavy)
             case .rainDisk: ep_stage_start_rain_key(stage.engine, heavy)
             case .rainGate: ep_stage_start_rain_gate(stage.engine, heavy)
             case .belts: ep_stage_start_belts(stage.engine, heavy)
@@ -552,6 +558,7 @@ private final class PracticeSession: ObservableObject {
             if inStage, events & UInt32(EP_SOUND_PICK) != 0, let stage = stage {
                 let current = ep_stage_state(stage.engine)
                 if current.picking == 3 { SessionLog.record("MAP002 · 막대사탕 획득") }
+                else if current.picking == 9 { SessionLog.record("MAP003 · 두 번째 디스크 열쇠 획득") }
                 else if current.picking == 8 { SessionLog.record("MAP003 · 첫 디스크 열쇠 획득") }
                 else if current.picking == 7 { SessionLog.record("MAP002 · 두 번째 디스크 열쇠 획득") }
                 else if current.picking == 6 { SessionLog.record("MAP002 · 동쪽 디스크 열쇠 획득") }
@@ -792,6 +799,7 @@ struct PracticeView: View {
             case .disk: return ("첫 디스크 열쇠 획득 후", "key.fill")
             case .terminal: return ("두 번째 디스크 열쇠 획득 후", "key.2.on.ring.fill")
             case .boss1: return ("첫 보스 · 하드디스크", "internaldrive.fill")
+            case .rainLower: return ("MAP003 · 두 번째 디스크 열쇠", "key.fill")
             case .rainDisk: return ("MAP003 · 첫 디스크 열쇠", "key.fill")
             case .rainGate: return ("MAP003 · 위층 계단", "stairs")
             case .belts: return ("MAP003 · 보라색 컨베이어", "arrow.up.right.circle.fill")
@@ -890,6 +898,7 @@ struct PracticeView: View {
         if graphics == nil { return "기본 화면입니다. 홈에서 HD 자료를 연결할 수 있습니다." }
         if !session.ready { return "MAP000 HD 그래픽을 준비하고 있습니다." }
         if session.stage == nil { return "홈에서 HD 자료를 확인하세요." }
+        if session.state.hasRainLower == 1 { return "HD 0.9.2  ·  MAP000 ~ MAP003 두 번째 디스크 열쇠" }
         if session.state.hasRainKey == 1 { return "HD 0.9.1  ·  MAP000 ~ MAP003 첫 디스크 열쇠" }
         if session.state.hasRainGate == 1 { return "HD 0.9.0  ·  MAP000 ~ MAP003 위층 출입문" }
         if session.state.hasRainBelts == 1 { return "HD 0.8.9  ·  MAP000 ~ MAP003 위층" }
@@ -979,7 +988,23 @@ struct PracticeView: View {
                     if hero.x < 1447 { return "→ 반짝이는 열쇠로 다가가세요" }
                     if hero.x > 1487 { return "← 반짝이는 열쇠로 다가가세요" }
                     return session.state.pickupTarget == 8 ? "X로 첫 디스크 열쇠 줍기" : "착지 후 X로 열쇠를 주우세요"
-                case 27: return "첫 디스크 열쇠 획득"
+                case 27:
+                    if session.state.hasRainLower == 0 { return "첫 디스크 열쇠 획득" }
+                    return hero.x > 1450 ? "← 왼쪽 발판 끝으로 이동하세요" : "A로 왼쪽 기둥에 내려가세요"
+                case 28, 30, 32, 34, 36: return "아래 발판으로 점프 중"
+                case 29: return "A를 다시 눌러 넓은 발판으로 내려가세요"
+                case 31: return hero.x > 1260 ? "← 왼쪽 끝의 노란 표시로 이동하세요" : "A로 아래 계단에 내려가세요"
+                case 33: return "A로 아래층 통로에 내려가세요"
+                case 35:
+                    if hero.x > 1145 { return "← 노란 표시로 이동하세요" }
+                    if hero.x < 1096 { return "→ 노란 표시로 돌아오세요" }
+                    return "A로 아래쪽의 작은 발판으로 내려가세요"
+                case 37: return "아래층 이벤트  ·  X로 건너뛰기"
+                case 38:
+                    if session.state.picking == 9 { return "두 번째 디스크 열쇠 줍는 중" }
+                    if hero.x > 1111 { return "← 은색 열쇠에 다가가세요" }
+                    return session.state.pickupTarget == 9 ? "X로 두 번째 디스크 열쇠 줍기" : "착지 후 X로 열쇠를 주우세요"
+                case 39: return "두 번째 디스크 열쇠 획득"
                 default: return "→ 보라색 컨베이어 앞까지 이동하세요"
                 }
             }
@@ -1344,6 +1369,7 @@ struct PracticeView: View {
     private var resultTitle: String {
         if !session.inStage { return "연습 완료  ·  5 / 5" }
         if session.state.complete < 0 { return "다시 도전해 보세요" }
+        if session.state.rainPhase == 39 { return "MAP003  ·  디스크 열쇠 2개 획득" }
         if session.state.rainPhase == 27 { return "MAP003  ·  첫 디스크 열쇠 획득" }
         if session.state.rainPhase == 16 { return "MAP003  ·  위층 출입문 도착" }
         if session.state.rainPhase == 11 { return "MAP003  ·  위층 도착" }
@@ -1363,6 +1389,7 @@ struct PracticeView: View {
     }
 
     private var retryLabel: String {
+        if session.state.hasRainLower == 1 && session.state.rainPhase >= 27 { return "첫 열쇠 획득 후부터 재도전" }
         if session.state.hasRainKey == 1 && session.state.rainPhase >= 16 { return "출입문부터 재도전" }
         if session.state.hasRainGate == 1 && session.state.rainPhase >= 11 { return "위층 계단부터 재도전" }
         if session.state.rainPhase >= 6 { return "컨베이어부터 재도전" }

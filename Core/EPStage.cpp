@@ -241,6 +241,88 @@ struct Game {
         view.rainKey=view.picking=view.pickupNotice=0;pickupHeld=false;
         camera={976,293,260,67};
     }
+    void arriveRainLower() {
+        auto &h=view.hero;
+        h={1467,865,0,-1,h.heavy,0,0,h.hp,0};
+        hardware={};control=Control{};damageTimer=rideAge=0;
+        control.ground=motion.ground=floor.heightAt(h.x,h.y,layout);
+        view.defeated=view.enemies=30;view.rainPhase=27;
+        view.rainKey=1;view.rainSecondKey=0;
+        view.picking=view.pickupNotice=0;pickupHeld=false;
+        camera={1323,295,320,67};
+    }
+    void followRainLower() {
+        auto &h=view.hero;
+        bool low=view.rainPhase>=32;
+        int left=low?832:960,top=low?384:256;
+        camera.x=std::clamp(h.x-155,left,left+448);
+        camera.y=std::clamp(camera.y,top,low?904:456);
+        int goal=heroY()-(view.rainPhase==36?115:134);
+        camera.y+=std::clamp(std::clamp(goal,top,low?904:456)-camera.y,-9,9);
+        camera.backX=std::min(320,16+camera.x/4);
+    }
+    // Walk on the three decks and the small shelf. Crossing a height
+    // discontinuity requires a fresh jump, including the deep last drop.
+    bool lowerJumpReady() const {
+        int x=view.hero.x;
+        switch(view.rainPhase) {
+            case 27:return x<=1450;
+            case 29:case 33:return true;
+            case 31:return x<=1260;
+            case 35:return x>=1096 && x<=1145;
+            default:return false;
+        }
+    }
+    unsigned lowerTick(unsigned input,unsigned edge) {
+        auto &h=view.hero;
+        int phase=view.rainPhase;
+        if(view.picking)return pickupTick(view.picking);
+        if(phase==37) {
+            // Shortened lower-platform encounter. X skips the exchange
+            // without also collecting the newly revealed key.
+            if(++rideAge>=108 || (rideAge>=12 && (edge&EP_HIT))) {
+                view.rainPhase=38;rideAge=0;return EP_SOUND_PICK;
+            }
+            followRainLower();
+            return 0;
+        }
+        if((edge&EP_HIT) && !(edge&(EP_SWAP|EP_JUMP)) && pickupTarget()==9)return pickupTick(9);
+        unsigned ev=0;
+        if((edge&EP_JUMP) && lowerJumpReady() && !control.airborne()) {
+            rideStart={h.x,h.y};rideAge=0;
+            h.face=(phase==33 || phase==35)?1:-1;
+            control=Control{};h.walk=h.punch=0;
+            phase=++view.rainPhase;ev=EP_SOUND_JUMP;
+        }
+        if(phase>=28 && phase<=36 && !(phase&1)) {
+            static constexpr Point landings[]={{1380,878},{1332,935},{1184,965},{1198,1012},{1156,1067}};
+            Point end=landings[(phase-28)/2];
+            int from=floor.heightAt(rideStart.x,rideStart.y,layout);
+            int to=floor.heightAt(end.x,end.y,layout);
+            int n=++rideAge,total=phase==36?56:32;
+            h.x=rideStart.x+(end.x-rideStart.x)*n/total;
+            h.y=rideStart.y+(end.y-rideStart.y)*n/total;
+            h.z=n*(total-n)*40/(total*total/4);
+            control.frame=pack->moves[h.heavy].jump[(n-1)*32/total];
+            control.ground=motion.ground=from+(to-from)*n/total;
+            if(n==total) {
+                ++view.rainPhase;rideAge=0;
+                control.interrupt(h);h.face=-1;
+            }
+        } else if(!control.airborne() && (edge&EP_SWAP)) {
+            control.interrupt(h);h.heavy^=1;ev=EP_SOUND_SWAP;
+        } else if(phase!=29 && phase!=33) {
+            int dx=!!(input&EP_RIGHT)-!!(input&EP_LEFT);
+            int dy=!!(input&EP_DOWN)-!!(input&EP_UP);
+            auto deck=terrain(phase==27?1508:phase==31?1500:phase==35?1220:1156);
+            deck.rainStairs=true;deck.rainRoute=phase;
+            if(dx && !dy && phase==38)dy=h.y>1075?-1:h.y<1060?1:0;
+            ev=control.step(h,deck,pack->moves[h.heavy],camera,dx,dy,input,edge);
+            motion.ground=control.ground;
+        }
+        followRainLower();
+        return ev;
+    }
     void summonRainBolts(int phase) {
         view.rainPhase=phase;
         for(int i=0;i<5;++i) {
@@ -278,6 +360,7 @@ struct Game {
         if(h.hurt)--h.hurt;
         if(damageTimer)--damageTimer;
         const int phase=view.rainPhase;
+        if(phase>=27 && view.hasRainLower)return lowerTick(input,edge);
         const bool keyRoute=phase>=16;
         if(keyRoute) {
             if(phase==17 || phase==22 || phase==24)return rainJump();
@@ -746,6 +829,7 @@ struct Game {
         view.hasRainBelts=view.hasMap3 && pack->rainBelts.w!=0;
         view.hasRainGate=view.hasRainBelts && pack->rainGate.w!=0;
         view.hasRainKey=view.hasRainGate && pack->rainKeyMap.w!=0;
+        view.hasRainLower=view.hasRainKey && pack->rainLowerMap.w!=0;
         view.mapIndex=layout.rain?3:view.bossPhase?5:layout.third?2:int(layout.second);
         view.pickupTarget=pickupTarget();
         view.guide=upperGuide().hint;
@@ -1399,6 +1483,8 @@ struct Game {
     int pickupTarget() const {
         const auto &h=view.hero;
         if(!view.picking && !control.airborne() && h.hp && !h.z) {
+            if(view.rainPhase==38 && view.rainKey && !view.rainSecondKey && control.ground==407 &&
+               std::abs(h.x-1091)<=20 && std::abs(h.y-1067)<=16)return 9;
             if(view.rainPhase==26 && !view.rainKey && control.ground==732 &&
                std::abs(h.x-1467)<=20 && std::abs(h.y-865)<=16)return 8;
             if(view.crossing==75 && !view.centerDisk && control.ground==923)return 7;
@@ -1426,7 +1512,7 @@ struct Game {
         if(!view.picking) {
             view.picking=target;pickupAge=0;pickupHeld=true;
             control.interrupt(h);
-            int dx=(target==8?1467:target==7?1124:target==6?1965:target==5?689:target==4?1566:target==3?947:target==1?energySpot.x:mineSpot.x)-h.x;
+            int dx=(target==9?1091:target==8?1467:target==7?1124:target==6?1965:target==5?689:target==4?1566:target==3?947:target==1?energySpot.x:mineSpot.x)-h.x;
             if(dx)h.face=sign(dx);
             view.pickupNotice=0;
         }
@@ -1449,6 +1535,8 @@ struct Game {
                 view.centerDisk=1;
             } else if(view.picking==8) {
                 view.rainKey=1;
+            } else if(view.picking==9) {
+                view.rainSecondKey=1;
             } else {
                 view.mines=1;view.healed=-1;
             }
@@ -1456,7 +1544,11 @@ struct Game {
             event=EP_SOUND_PICK;
         }
         if(pickupAge>34) {
-            if(view.picking==8) {view.rainPhase=27;view.complete=1;}
+            if(view.picking==8) {
+                if(view.hasRainLower)arriveRainLower();
+                else {view.rainPhase=27;view.complete=1;}
+            }
+            if(view.picking==9) {view.rainPhase=39;view.complete=1;}
             if(view.picking==7) {view.crossing=76;view.complete=!view.hasTerminal;}
             if(view.picking==6) {view.crossing=63;view.complete=!view.hasDiskLift;}
             if(view.picking==4) {view.crossing=19;view.complete=!view.hasEastRoute;}
@@ -2340,6 +2432,7 @@ struct HDView:PixelCanvas {
     void drawRain() {
         blit(pack.rainSky,-2*g.camera.backX,-2*g.camera.backY);
         if(g.view.rainPhase<6)blit(pack.rainMap,-2*cx,2*(640-cy));
+        else if(g.view.hasRainLower && g.view.rainPhase>=32)blit(pack.rainLowerMap,2*(832-cx),2*(384-cy));
         else if(g.view.hasRainKey && g.view.rainPhase>=16)blit(pack.rainKeyMap,2*(960-cx),2*(256-cy));
         else if(g.view.hasRainGate && g.view.rainPhase>=11)blit(pack.rainGate,2*(640-cx),2*(192-cy));
         else blit(pack.rainBelts,2*(256-cx),2*(320-cy));
@@ -2358,7 +2451,7 @@ struct HDView:PixelCanvas {
         int phase=g.view.rainPhase;
         bool nut=phase==4 || phase==11 || phase==14;
         if(g.view.hasRainKey && phase>=16) {
-            if(phase>=18) {
+            if(phase>=18 && phase<32) {
                 int frame=phase==25?387+g.rideAge:338+t%48;
                 shadow(2*(1487-cx),2*(426-cy));
                 actor(12,frame,2*(1487-cx),2*(426-cy),-1,false);
@@ -2369,6 +2462,28 @@ struct HDView:PixelCanvas {
                 if(std::abs(u-2*(h.x-cx))<63)v=std::min(v,2*(g.heroY()-cy)-113);
                 for(int i=-12;i<=12;++i)box(u+i,v-std::abs(i),2,5,gold);
             }
+        }
+        if(g.view.hasRainLower && phase>=27 && phase<=35 && (phase&1)) {
+            static constexpr Point markers[]={{1430,433},{1380,462},{1240,558},{1184,617},{1120,696}};
+            Point p=markers[(phase-27)/2];
+            int u=2*(p.x-cx),v=2*(p.y-cy)-54+std::abs(t%36-18)/2;
+            if(std::abs(h.x-p.x)<32)v=std::min(v,2*(g.heroY()-cy)-108);
+            for(int i=-12;i<=12;++i)box(u+i,v-std::abs(i),2,5,gold);
+        }
+        if(phase==36 || phase==37) {
+            // E3CHARDX actors in the lower encounter. Stagger their
+            // reactions, then leave the pickup and its approach clear.
+            int age=phase==36?0:g.rideAge;
+            auto guest=[&](int x,int y,int frame,int delay) {
+                int leave=std::max(0,age-76-delay);
+                if(leave>22)return;
+                int u=2*(x-cx),v=2*(y-407+300-cy);
+                if(!leave)shadow(u,v);
+                actor(13,frame,u,v-leave*leave/2,1,leave>10);
+            };
+            guest(1076,1055,age<4?971:874+(age-4)%63,0);
+            guest(1114,1078,age<24?1272:1000+(age-24)%27,5);
+            guest(1086,1100,age<12?847:740+(age-12)%38,9);
         }
         if(phase==15) {
             int u=2*(1120-cx),v=2*(392-cy)+std::abs(t%36-18)/2;
@@ -2397,10 +2512,18 @@ struct HDView:PixelCanvas {
         int x=2*(h.x-cx),y=2*(g.heroY()-cy);
         shadow(x,y);actor(h.heavy,g.heroFrame(),x,y-2*h.z,h.face,h.hurt && (t/3)%2);
         for(auto e:order)if(e->y>=h.y)drawFoe(*e);
+        if(g.view.hasRainLower && g.view.rainKey) {
+            for(int u:{598,540}) {
+                const bool filled=u==598 || g.view.rainSecondKey;
+                disk(u,40,28,ink);disk(u,40,26,filled?gold:0x777990);
+                disk(u,40,24,filled?0x9499b2:0x242738);
+                if(!filled)disk(u,40,4,0x777990);
+            }
+        }
         // Keep the small key visible even when a glove overlaps it.
         if(g.view.hasRainKey && phase>=25) {
             if((phase==25 && g.rideAge>=44) || phase==26 || g.view.rainKey) {
-                int u=g.view.rainKey?598:2*(1467-cx),v=g.view.rainKey?66:2*(433-cy);
+                int u=g.view.rainKey?598:2*(1467-cx),v=g.view.rainKey?63:2*(433-cy);
                 for(auto &p:pack.items.frames.at(1452+t/4%12))
                     blit(pack.items.images.at(p.id),u+2*p.x,v+2*p.y);
                 glint(u+13,v-42,2+t/6%4,gold);
@@ -2408,6 +2531,17 @@ struct HDView:PixelCanvas {
             if(phase==26 && !g.view.picking) {
                 int u=2*(1467-cx),v=2*(433-cy)-112+std::abs(t%36-18)/2;
                 for(int i=-12;i<=12;++i)box(u+i,v-std::abs(i),2,5,gold);
+            }
+        }
+        if(g.view.hasRainLower && phase>=38) {
+            int u=g.view.rainSecondKey?540:2*(1091-cx);
+            int v=g.view.rainSecondKey?65:2*(960-cy);
+            for(auto &p:pack.items.frames.at(1465+t/4%16))
+                blit(pack.items.images.at(p.id),u+2*p.x,v+2*p.y);
+            glint(u+11,v-44,3+t/6%4,gold);
+            if(!g.view.picking && !g.view.rainSecondKey) {
+                int top=v-108+std::abs(t%36-18)/2;
+                for(int i=-12;i<=12;++i)box(u+i,top-std::abs(i),2,5,gold);
             }
         }
         if(g.view.rainPhase==5 || g.view.rainPhase==6 || g.view.rainPhase==9) {
@@ -3085,6 +3219,12 @@ int ep_stage_attach_hd(void *handle,const char *root,EPStagePNG decode,char *err
                 require(f.heightAt(1240,932,map)==676 && f.heightAt(1380,878,map)==716 &&
                         f.heightAt(1438,865,map)==732 && f.heightAt(1467,865,map)==732,hd::formatError);
             }
+            if(pack->rainLowerMap.w) {
+                auto &f=pack->rainFloor;
+                require(f.heightAt(1332,935,map)==676 && f.heightAt(1184,965,map)==648 &&
+                        f.heightAt(1198,1012,map)==620 && f.heightAt(1156,1067,map)==407 &&
+                        f.heightAt(1091,1067,map)==407,hd::formatError);
+            }
             if(pack->rainGate.w) {
                 for(Point p:{Point{1052,890},Point{1163,917},Point{1120,904}})
                     require(pack->rainFloor.heightAt(p.x,p.y,map)==780,hd::formatError);
@@ -3126,6 +3266,13 @@ void ep_stage_start_map3(void *handle,int heavy) {
     if(g.view.hasMap3) {
         g.startTerminal(heavy!=0,true);g.arriveRain();g.sync();
     }
+}
+void ep_stage_start_rain_lower(void *handle,int heavy) {
+    if(!handle)return;
+    auto &g=*static_cast<ep::Game*>(handle);
+    if(!g.view.hasRainLower)return;
+    ep_stage_start_map3(handle,heavy);
+    g.arriveRainLower();g.sync();
 }
 void ep_stage_start_rain_key(void *handle,int heavy) {
     if(!handle)return;
