@@ -30,7 +30,7 @@ struct Control {
         int limit;
         bool eastOpen=false;
         int upper=0,north=0,crossing=0;
-        bool island=false,rainDeck=false;
+        bool island=false,rainDeck=false,rainStairs=false;
         bool islandPath() const {return crossing==8 || crossing==11 || crossing==14 || crossing==18 || crossing==19;}
         int height(int x,int y) const {
             // The intact bridge covers a diagonal void on FLOOR2.
@@ -43,6 +43,7 @@ struct Control {
             return floor.heightAt(x,y,map);
         }
         int support(int x,int y) const {
+            if(rainStairs)return height(x,y);
             return std::max({height(x-8,y),height(x,y),height(x+8,y)});
         }
         bool slope(int x,int y,int z) const {
@@ -56,7 +57,10 @@ struct Control {
         const int fy=std::clamp(h.y*256+ry+vy,0,(t.map.height-1)*256);
         auto take=[&](int x,int y) {
             int z=t.support(x/256,y/256);
-            if(t.rainDeck) {
+            if(t.rainStairs) {
+                int px=x/256,py=y/256;
+                if(px<796 || py<904 || py>=(px>=1096?944:928) || z<716 || z>780)return false;
+            } else if(t.rainDeck) {
                 if(x/256<480 || y/256<976 || y/256>=1032 || z!=556)return false;
             } else if(t.map.rain) {
                 // Keep the battle on the entrance deck. Its two 8-unit steps
@@ -143,9 +147,9 @@ struct Control {
             // This preview still stops at pit edges and retries a missed jump.
             // The slope rises almost as fast as a running jump. Measure
             // clearance above the local surface, keeping the jump arc intact.
-            if(air && t.crossing!=50 ? z>ground+h.z : std::abs(z-ground)>6)return false;
+            if(air && t.crossing!=50 && !t.rainStairs ? z>ground+h.z : std::abs(z-ground)>6)return false;
             h.x=x/256;h.y=y/256;rx=x%256;ry=y%256;
-            if(!air || t.crossing==50)ground=z;
+            if(!air || t.crossing==50 || t.rainStairs)ground=z;
             return true;
         };
         if(take(fx,fy) || air || !vx || !vy)return;

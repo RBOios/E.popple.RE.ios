@@ -96,10 +96,23 @@ Entries manifestAt(const char *path, Meter &meter) {
     check(f.eof() && !items.empty() && meter.total > 0 && items.size()<=1024, invalid);
 #ifndef EP_TEST_FIXTURES
     check((items.size()==260 && meter.total==4440402993ULL) ||
-          (items.size()==259 && meter.total==4437520696ULL) ||
+          (items.size()==259 && (meter.total==4437520696ULL || meter.total==4432831677ULL)) ||
           (items.size()==5 && meter.total==101893086ULL), invalid);
 #endif
     return items;
+}
+// Size selects a candidate manifest only. Always verify the whole edition
+// together so a mix of 1.0 and 1.1 files cannot pass the initial import.
+constexpr U64 pc11CacheSize=43068665;
+constexpr auto cacheName="Play/Remaster/packs/cache.pak";
+bool isPC11Folder(fs::path root,bool external) {
+    if(!external)root/="Play";
+    if(!fs::is_directory(fs::symlink_status(root)))return false;
+    for(auto part:{"Remaster","packs","cache.pak"}) {
+        root/=part;
+        if(fs::is_symlink(fs::symlink_status(root)))return false;
+    }
+    return fs::is_regular_file(root) && fs::file_size(root)==pc11CacheSize;
 }
 U64 le(const Bytes &b, size_t off, size_t n) {
     check(off<=b.size() && n<=b.size()-off && n<=8);
@@ -136,7 +149,7 @@ struct Archive {
                 string num=(i<10 ? "0" : "")+std::to_string(i);
                 path.replace_extension(".z"+num);
                 if (!fs::is_regular_file(path)) path.replace_extension(".Z"+num);
-                check(fs::is_regular_file(path), "분할 파일 .z"+num+"을 찾지 못했습니다. 9개 파일이 든 폴더를 선택하세요.");
+                check(fs::is_regular_file(path), "분할 파일 .z"+num+"을 찾지 못했습니다. 분할 파일 "+std::to_string(total)+"개가 든 폴더를 선택하세요.");
             }
             U64 length=fs::file_size(path);
             check(length>0 && length<=(16ULL<<30)-size);
@@ -182,7 +195,8 @@ struct Archive {
     }
     // Read only the central directory and local headers. Never use ZIP
     // path strings to choose a destination. Every write uses the bundled TSV.
-    void index(Entries &items) {
+    void index(Entries &items, const fs::path &manifest, Meter &meter) {
+        std::map<string,U64> lengths;
         auto tail = take(size-std::min<U64>(size,65557),std::min<U64>(size,65557));
         size_t end = tail.size()-22;
         while (le(tail,end,4)!=0x06054b50 || end+22+le(tail,end+20,2)!=tail.size()) {
@@ -226,6 +240,8 @@ struct Archive {
             if (name.compare(0,prefix.size(),prefix)==0) name.erase(0,prefix.size());
             const string pcPrefix="PoppleHD-V1.0/";
             if (name.compare(0,pcPrefix.size(),pcPrefix)==0) name.erase(0,pcPrefix.size());
+            const string pc11Prefix="PoppleHD-V1.1.261231/";
+            if (name.compare(0,pc11Prefix.size(),pc11Prefix)==0) name.erase(0,pc11Prefix.size());
             if (name=="\xc0\xd0\xbe\xee\xc1\xd6\xbc\xbc\xbf\xe4.txt" ||
                 name=="읽어주세요.txt") name="읽어주세요.txt";
             auto it=items.find(name);
@@ -250,10 +266,19 @@ struct Archive {
                 }
             }
             e.offset=absolute(le(h,34,2),e.offset);
-            check(raw==e.size,"파일 크기가 다릅니다 • "+name);
-            check(e.packed<=e.size+67108864 && (e.method!=0 || e.packed==raw));
+            lengths.emplace(name,raw);
         }
         check(pos==start+length);
+        auto cache=lengths.find(cacheName);
+        if(manifest.filename()=="pcfiles.tsv" && cache!=lengths.end() && cache->second==pc11CacheSize) {
+            meter.total=0;
+            auto next=manifestAt((manifest.parent_path()/"pc11.tsv").c_str(),meter);
+            check(next.size()==items.size());
+            for(auto &[name,e]:items) {
+                const auto &record=next.at(name);
+                e.size=record.size;e.hash=record.hash;
+            }
+        }
         size_t missing=0; string first;
         for (auto &pair:items) {
             auto &e=pair.second;
@@ -261,6 +286,8 @@ struct Archive {
                 if (!missing++) first=pair.first;
                 continue;
             }
+            check(lengths.at(pair.first)==e.size,"파일 크기가 다릅니다 • "+pair.first);
+            check(e.packed<=e.size+67108864 && (e.method!=0 || e.packed==e.size));
             auto local=take(e.offset,30);
             check(le(local,0,4)==0x04034b50 && le(local,6,2)==e.flags &&
                   le(local,8,2)==e.method && le(local,26,2)==e.original.size());
@@ -385,7 +412,10 @@ static int runImport(const char *manifest, const char *sourceZIP, const char *di
     try {
         check(manifest && directory && *directory,"경로를 확인하세요.");
         Meter meter{progress,context};
-        auto entries=manifestAt(manifest,meter);
+        fs::path selected=manifest;
+        if(!sourceZIP && !sourceFolder && selected.filename()=="pcfiles.tsv" &&
+           isPC11Folder(directory,external))selected=selected.parent_path()/"pc11.tsv";
+        auto entries=manifestAt(selected.c_str(),meter);
         if (sourceFolder) {
             // The unbundled remaster has no PAK files or Windows stage app.
             // The Play root and audio still match the PC manifest exactly.
@@ -405,7 +435,7 @@ static int runImport(const char *manifest, const char *sourceZIP, const char *di
         meter.report(sourceZIP ? "ZIP 검사" : "데이터 검사",true);
         if (sourceZIP && !external) {
             Archive zip(sourceZIP);
-            zip.index(entries);
+            zip.index(entries,selected,meter);
             check(fs::create_directory(directory),"임시 폴더를 만들 수 없습니다.");
             created=true;
             std::error_code ec;

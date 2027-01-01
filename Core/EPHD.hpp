@@ -141,6 +141,7 @@ struct Source {
         auto [sw,sh]=dimensions(p);
         if(w) {
             if(w==1280 && h==800)require(sw==2560 && sh==1600,formatError);
+            else if(w==1536 && h==800)require(sw==3072 && sh==1600,formatError);
             else if(w==1536 && h==1440)require(sw==3072 && sh==2880,formatError);
             else if(w==1280 && h==839)require(sw==3840 && sh==2517,formatError);
             else if(w==960 && h==800)require(sw==1920 && sh==1600,formatError);
@@ -547,7 +548,7 @@ struct Pack {
     bool extended() const {return moves[0].extra.enabled();}
     bool stageEnemies=false;
     Bank cast[12];
-    Image rainMap,rainSky,rainBelts;
+    Image rainMap,rainSky,rainBelts,rainGate;
     std::array<Image,7> rainArrows;
     Floor rainFloor;
     Layout rainLayout;
@@ -562,6 +563,10 @@ struct Pack {
         if(src.has(src.paths.art()+"stage-maps/MAP003-belts.png")) {
             src.remaining+=10*1024*1024;
             rainBelts=src.image("stage-maps/MAP003-belts",1536,1440);
+            if(src.has(src.paths.art()+"stage-maps/MAP003-gate.png")) {
+                src.remaining+=5*1024*1024;
+                rainGate=src.image("stage-maps/MAP003-gate",1536,800);
+            }
             for(int i=0;i<7;++i) {
                 auto &a=rainArrows[i];
                 a=src.image("objects/BACKST3/00"+std::to_string(18+i));

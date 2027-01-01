@@ -14,6 +14,11 @@ def check_lists():
         assert hashlib.sha256(b).hexdigest()==expected
         return {n:(int(size),h) for size,h,n in (x.split("\t") for x in b.decode().splitlines())}
     pc=manifest("pcfiles.tsv","ba7793824efe69d2581204bf2b4203409d1810b746915019a9b7f754fd98e519")
+    pc11=manifest("pc11.tsv","eed0a271e0aadce8eae1e44f59ee57cff206da0181a8bac81b93b2a536b841bb")
+    assert pc.keys()==pc11.keys() and sum(size for size,_ in pc11.values())==4432831677
+    assert {n for n in pc if pc[n]!=pc11[n]}=={
+        "Play/Remaster/packs/cache.pak","Play/Remaster/packs/images.pak",
+        "Play/Remaster/tools/StagePreview.exe","PoppleHD-Game.exe","읽어주세요.txt"}
     apk=manifest("epfiles.tsv","b0444b9dc553158a2f12cdeaaaec090e41a347933608324b064a023bc768d4c4")
     films=manifest("films.tsv","837baddd9a98374daceea7b491a749484fb647b0e6c8870f0096c464cb0d22bd")
     assert len(pc)==259 and sum(v[0] for v in pc.values())==4437520696

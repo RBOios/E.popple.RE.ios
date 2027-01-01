@@ -34,26 +34,26 @@ struct SessionLogTest {
         precondition(basic.items == [.play(.first), .open(.training)])
         precondition(!basic.back())
         precondition(basic.select(.play(.rain)) == nil && basic.focus == .play(.first))
-        for last in 2...19 {
+        for last in 2...20 {
             let points = Set(StartPoint.allCases.filter { $0.rawValue <= last })
             let menu = TitleMenu(points)
             precondition(visit(menu, depth: 0) == points)
             if last > 2 { precondition(menu.items[1] == .play(StartPoint(rawValue: last)!)) }
         }
         let full = TitleMenu(Set(StartPoint.allCases))
-        precondition(full.items == [.play(.first), .play(.belts), .open(.stages), .open(.training)])
+        precondition(full.items == [.play(.first), .play(.rainGate), .open(.stages), .open(.training)])
         var stages = full
         _ = stages.select(.open(.stages))
         precondition(stages.items == [.open(.one), .open(.early), .open(.late), .play(.boss1), .open(.three)])
         _ = stages.select(.open(.three))
-        precondition(stages.items == [.play(.rain), .play(.belts)])
-        print("Title menu: all 20 destinations, legacy packs, navigation, wrap and back OK")
+        precondition(stages.items == [.play(.rain), .play(.belts), .play(.rainGate)])
+        print("Title menu: all 21 destinations, legacy packs, navigation, wrap and back OK")
     }
 
     static func main() throws {
         checkMenu()
         // The former entries[index] lookup crashed on menu IDs 10 and 11.
-        for id in 0...19 {
+        for id in 0...20 {
             guard let point = StartPoint(rawValue: id) else { fatalError("Missing start point") }
             precondition(point.isStage == (id != 1 && id != 2))
             for far in [false, true] {
@@ -73,7 +73,8 @@ struct SessionLogTest {
         precondition(StartPoint(rawValue: 17)?.logEntry(farBank: false) == "MAPBOSS1 하드디스크 보스전 시작")
         precondition(StartPoint(rawValue: 18)?.logEntry(farBank: false) == "MAP003 입구에서 시작")
         precondition(StartPoint(rawValue: 19)?.logEntry(farBank: false) == "MAP003 보라색 컨베이어에서 시작")
-        precondition(StartPoint(rawValue: 20) == nil)
+        precondition(StartPoint(rawValue: 20)?.logEntry(farBank: false) == "MAP003 위층 계단에서 시작")
+        precondition(StartPoint(rawValue: 21) == nil)
         precondition(StartPoint(rawValue: -1) == nil && StartPoint(rawValue: Int.max) == nil)
         print("Start point IDs and retry labels passed")
         let fm = FileManager.default

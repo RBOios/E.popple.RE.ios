@@ -54,7 +54,7 @@ struct Dashboard: View {
                     .font(.subheadline.bold()).foregroundStyle(Color.mint)
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Electronic Popple").font(.system(.largeTitle, design: .rounded).bold())
-                        Text("PC 게임을 먼저 연결하고 스테이지 HD 그래픽에서 HD PAK 파일이나 HD 폴더를 선택하세요. HD 0.8.9에서는 MAP003의 보라색 컨베이어 두 개를 타고 위층까지 올라갈 수 있습니다. 타이틀의 최신 버튼으로 컨베이어 앞에서 시작하세요.")
+                        Text("PC 게임을 먼저 연결하고 스테이지 HD 그래픽에서 HD PAK 파일이나 HD 폴더를 선택하세요. HD 0.9.0에서는 MAP003 위층 출입문까지 진행할 수 있습니다. 타이틀의 최신 버튼으로 위층 계단에서 시작하세요.")
                             .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                     if store.present && !store.busy && store.edition != .films {
@@ -233,7 +233,7 @@ struct Dashboard: View {
                             Text("압축 파일 외에 " + (store.edition == .films ? "약 200MB" : "약 6GB") + "의 기기 여유 공간이 필요합니다.")
                                 .font(.footnote).foregroundStyle(.secondary)
                             if store.edition == .pc {
-                                Button("분할 ZIP 폴더 선택 (.z01~.z08 + .zip)") { choose(.splitZIP) }
+                                Button("분할 ZIP 폴더 선택 (1.0 또는 1.1)") { choose(.splitZIP) }
                             }
                             Button("단일 ZIP 선택") { choose(.zip) }
                         }.padding(.top, 8).frame(maxWidth: .infinity, alignment: .leading)

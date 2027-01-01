@@ -197,6 +197,7 @@ private final class PracticeSession: ObservableObject {
         if map.hasDiskLift == 1 { points.insert(.disk) }
         if map.hasTerminal == 1 { points.insert(.terminal) }
         if map.hasBoss1 == 1 { points.insert(.boss1) }
+        if map.hasRainGate == 1 { points.insert(.rainGate) }
         if map.hasRainBelts == 1 { points.insert(.belts) }
         if map.hasMap3 == 1 { points.insert(.rain) }
         var updated = TitleMenu(points)
@@ -239,7 +240,8 @@ private final class PracticeSession: ObservableObject {
     func restart() {
         if canRetryUpper {
             if state.mapIndex == 3 {
-                begin(state.rainPhase >= 6 ? 19 : 18, heavy: state.hero.heavy)
+                let upper = state.hasRainGate == 1 && state.rainPhase >= 11
+                begin(upper ? 20 : (state.rainPhase >= 6 ? 19 : 18), heavy: state.hero.heavy)
                 return
             }
             if state.bossPhase > 0 {
@@ -320,6 +322,7 @@ private final class PracticeSession: ObservableObject {
             case .island: ep_stage_start_island(stage.engine, heavy)
             case .candy: ep_stage_start_trade(stage.engine, heavy)
             case .west: ep_stage_start_west(stage.engine, heavy, farBank ? 1 : 0)
+            case .rainGate: ep_stage_start_rain_gate(stage.engine, heavy)
             case .belts: ep_stage_start_belts(stage.engine, heavy)
             case .rain: ep_stage_start_map3(stage.engine, heavy)
             case .boss1: ep_stage_start_boss1(stage.engine, heavy)
@@ -782,6 +785,7 @@ struct PracticeView: View {
             case .disk: return ("첫 디스크 열쇠 획득 후", "key.fill")
             case .terminal: return ("두 번째 디스크 열쇠 획득 후", "key.2.on.ring.fill")
             case .boss1: return ("첫 보스 · 하드디스크", "internaldrive.fill")
+            case .rainGate: return ("MAP003 · 위층 계단", "stairs")
             case .belts: return ("MAP003 · 보라색 컨베이어", "arrow.up.right.circle.fill")
             case .rain: return ("MAP003 · 볼트와 너트", "cloud.rain.fill")
             }
@@ -878,6 +882,7 @@ struct PracticeView: View {
         if graphics == nil { return "기본 화면입니다. 홈에서 HD 자료를 연결할 수 있습니다." }
         if !session.ready { return "MAP000 HD 그래픽을 준비하고 있습니다." }
         if session.stage == nil { return "홈에서 HD 자료를 확인하세요." }
+        if session.state.hasRainGate == 1 { return "HD 0.9.0  ·  MAP000 ~ MAP003 위층 출입문" }
         if session.state.hasRainBelts == 1 { return "HD 0.8.9  ·  MAP000 ~ MAP003 위층" }
         if session.state.hasMap3 == 1 { return "HD 0.8.7  ·  MAP000 ~ MAP003 입구" }
         if session.state.hasBoss1 == 1 { return "HD 0.8.6 연결됨  ·  첫 보스 하드디스크에 도전할 수 있어요." }
@@ -937,7 +942,15 @@ struct PracticeView: View {
                 case 7, 10: return "자동 이동  ·  → 가속  ·  ← 누르는 동안 정지"
                 case 8: return "트랜스 두 마리  ·  ↑↓로 줄을 맞추고 X로 공격"
                 case 9: return hero.x <= 510 && hero.y <= 995 ? "A로 긴 컨베이어에 올라타세요" : "↖ 왼쪽 위의 노란 표시로 이동하세요"
-                case 11: return "위층 도착"
+                case 11: return session.state.hasRainGate == 1 ? "← 왼쪽에서 올라오는 너트를 X로 공격하세요" : "위층 도착"
+                case 12: return "→ 오른쪽 계단을 따라 이동하세요"
+                case 13: return "볼트 다섯 마리  ·  ↑↓로 줄을 맞추고 X로 공격"
+                case 14: return "출입문 앞 너트  ·  공격 표시가 뜨면 A로 점프"
+                case 15:
+                    if hero.x < 1100 { return "→ 노란 표시가 있는 출입문으로 이동하세요" }
+                    if hero.x > 1139 { return "← 출입문 앞으로 돌아오세요" }
+                    return "↑ 위로 이동해 출입문에 도착하세요"
+                case 16: return "위층 출입문 도착"
                 default: return "→ 보라색 컨베이어 앞까지 이동하세요"
                 }
             }
@@ -1302,6 +1315,7 @@ struct PracticeView: View {
     private var resultTitle: String {
         if !session.inStage { return "연습 완료  ·  5 / 5" }
         if session.state.complete < 0 { return "다시 도전해 보세요" }
+        if session.state.rainPhase == 16 { return "MAP003  ·  위층 출입문 도착" }
         if session.state.rainPhase == 11 { return "MAP003  ·  위층 도착" }
         if session.state.mapIndex == 3 { return "MAP003  ·  보라색 컨베이어 도착" }
         if session.state.bossPhase == 7 { return "첫 보스  ·  하드디스크 격파" }
@@ -1319,6 +1333,7 @@ struct PracticeView: View {
     }
 
     private var retryLabel: String {
+        if session.state.hasRainGate == 1 && session.state.rainPhase >= 11 { return "위층 계단부터 재도전" }
         if session.state.rainPhase >= 6 { return "컨베이어부터 재도전" }
         if session.state.mapIndex == 3 { return "MAP003 입구부터 재도전" }
         if session.state.bossPhase > 0 { return "보스전 재도전" }

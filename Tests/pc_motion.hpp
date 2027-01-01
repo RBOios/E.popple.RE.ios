@@ -336,7 +336,36 @@ static void checkRain(Game &game,bool heavy,int hp,Bytes &buf) {
         assert(h.x<=510 && h.y<=995);
         game.tick(EP_JUMP);
         for(int i=0;i<500 && !v.complete;++i)game.tick(0);
-        assert(v.complete==1 && v.rainPhase==11 && h.x==850 && h.y==920 && game.control.ground==740);
+        assert(v.rainPhase==11 && h.x==850 && h.y==920 && game.control.ground==740);
+        if(v.hasRainGate) {
+            assert(!v.complete && v.specialKey && v.remaining==7 && h.heavy==heavy);
+            auto fight=[&](int phase) {
+                for(int i=0;i<1200 && v.rainPhase==phase && !v.complete;++i) {
+                    game.tick(EP_HIT);
+                    if(i%25==0)assert(ep_stage_draw(&game,buf.data(),int(buf.size()),0));
+                }
+                assert(!v.complete && v.rainPhase==phase+1 && h.hp>0);
+            };
+            fight(11);
+            for(int i=0;i<240 && v.rainPhase==12;++i)game.tick(walk);
+            assert(v.rainPhase==13 && v.remaining==6 && game.control.ground<740);
+            fight(13);fight(14);
+            for(int i=0;i<330 && h.x<1120;++i)game.tick(walk);
+            assert(h.x==1120 && !v.remaining && !v.complete && game.control.ground==780);
+            for(int i=0;i<55 && !v.complete;++i)game.tick(EP_UP);
+            assert(v.rainPhase==16 && v.complete==1 && v.defeated==20 && v.specialKey);
+            assert(ep_stage_draw(&game,buf.data(),int(buf.size()),0));
+            ep_stage_start_rain_gate(&game,heavy);
+            assert(v.rainPhase==11 && h.heavy==heavy && h.hp==8 && v.remaining==7);
+            for(int i=0;i<2100 && !v.complete;++i)game.tick(0);
+            assert(v.complete<0 && !h.hp);
+            ep_stage_start_rain_gate(&game,heavy);
+            assert(!v.complete && v.rainPhase==11 && h.hp==8 && v.specialKey);
+            std::puts("MAP003 upper stairs, 2 nuts, 5 bolts, gate, KO and retry OK");
+        } else {
+            ep_stage_start_rain_gate(&game,heavy);
+            assert(v.complete==1 && v.rainPhase==11);
+        }
         assert(ep_stage_draw(&game,buf.data(),int(buf.size()),0));
         ep_stage_start_belts(&game,heavy);
         assert(h.hp==8 && h.heavy==heavy && v.specialKey && v.rainPhase==6 && v.remaining==2);

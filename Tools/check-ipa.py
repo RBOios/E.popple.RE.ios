@@ -36,7 +36,7 @@ with zipfile.ZipFile(sys.argv[1]) as ipa:
         plistlib.loads(ipa.read(prefix+"_CodeSignature/CodeResources"))
     else:
         assert not any("/_CodeSignature/" in x for x in ipa.namelist())
-    for name in ["epfiles.tsv", "pcfiles.tsv", "films.tsv"]:
+    for name in ["epfiles.tsv", "pcfiles.tsv", "pc11.tsv", "films.tsv"]:
         assert ipa.read(prefix+name) == (Path(__file__).resolve().parents[1]/"Resources"/name).read_bytes()
     assert ipa.getinfo(prefix+"Assets.car").file_size > 0
     plistlib.loads(ipa.read(prefix+"PrivacyInfo.xcprivacy"))

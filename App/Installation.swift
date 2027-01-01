@@ -14,7 +14,7 @@ enum Edition: String, CaseIterable, Identifiable {
     }
     var name: String {
         switch self {
-        case .pc: return "PoppleHD-V1.0"
+        case .pc: return "PoppleHD 1.0 / 1.1"
         case .films: return "EP-Films.zip"
         case .legacy: return "EPv1.0.2612211015.zip"
         }
@@ -23,7 +23,7 @@ enum Edition: String, CaseIterable, Identifiable {
     var space: String { self == .films ? "101.9 MB" : "4.44 GB" }
     var instructions: String {
         switch self {
-        case .pc: return "PoppleHD-V1.0, 그 안의 Play 또는 소스 자료의 Popple-iOS-Port 폴더를 선택하세요."
+        case .pc: return "PC판 1.0 또는 1.1의 Play 폴더나 그 상위 폴더를 선택하세요. 소스 자료는 Popple-iOS-Port 폴더를 선택하세요."
         case .films: return "영상 3개와 음악 2개가 든 Play 폴더 또는 그 상위 폴더를 선택하세요."
         case .legacy: return "압축을 푼 EPv1.0.2612211015 폴더 또는 그 안의 Play 폴더를 선택하세요."
         }
@@ -110,9 +110,10 @@ private enum DataStore {
                     let isFolder = try url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true
                     if isFolder {
                         let files = try fm.contentsOfDirectory(at: url, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)
-                        let matches = files.filter { $0.lastPathComponent.lowercased() == "popplehd-v1.0.zip" }
+                        let supported = ["popplehd-v1.0.zip", "popplehd-v1.1.261231.zip"]
+                        let matches = files.filter { supported.contains($0.lastPathComponent.lowercased()) }
                         guard matches.count == 1, let source = matches.first else {
-                            throw Problem(reason: "PoppleHD-V1.0.zip과 .z01~.z08이 바로 보이는 폴더를 선택하세요.")
+                            throw Problem(reason: "PC판 한 버전의 .zip과 분할 파일이 함께 있는 폴더를 선택하세요. 1.0은 .z08까지, 1.1은 .z09까지 필요합니다.")
                         }
                         try run(source)
                     } else {
@@ -202,7 +203,9 @@ private final class FolderLink {
         }
         let fm = FileManager.default
         var matches = [String]()
-        for path in ["", "Play", wrapper + "/Play"] {
+        var candidates = ["", "Play", wrapper + "/Play"]
+        if edition == .pc { candidates.append("PoppleHD-V1.1.261231/Play") }
+        for path in candidates {
             var folder = root
             var valid = true
             for part in path.split(separator: "/") {
