@@ -121,12 +121,29 @@ static void checkHD() {
         g.camera.x=side?1270:1100;g.camera.y=940;
         HDView view(g,out.data());
         Bytes first;
-        bool entry=false,exit=false;
-        for(int time=0;time<=32;++time) {
+        bool entry=false,exit=false,pair=false;
+        int startEdge=-1,finishEdge=-1;
+        for(int time=0;time<=64;++time) {
             std::fill(out.begin(),out.end(),0);
-            view.t=time;view.eastArrows();
+            view.t=time==64?36000:time;view.eastArrows();
             if(!time)first=out;
-            if(time==32)assert(first==out);
+            if(time==64)assert(first==out);
+            // A scanline across the flat run should show the reference
+            // spacing and approximately 7 HD pixels of travel in two ticks.
+            int start=side?701:342,end=side?903:519;
+            int last=-1;
+            for(int q=start+2;q<end-2;++q) {
+                int x=89+q-2*(view.cx-view.cy);
+                int k=4*(89*EP_HD_W+x);
+                if(out[k]<128 || out[k-4]>=128)continue;
+                if(last>=0) {
+                    assert(q-last==(side?172:154));
+                    pair=true;
+                }
+                last=q;
+                if(time==8 && q<start+64)startEdge=q;
+                if(time==10 && q<start+64)finishEdge=q;
+            }
             int painted=0;
             for(int y=0;y<EP_HD_H;++y)for(int x=0;x<EP_HD_W;++x) {
                 if(!out[4*(y*EP_HD_W+x)])continue;
@@ -142,9 +159,10 @@ static void checkHD() {
             }
             assert(painted>0);
         }
-        assert(entry && exit);
+        assert(entry && exit && pair);
+        assert(startEdge>0 && finishEdge-startEdge==7);
     }
-    std::puts("MAP003 east arrows wrap on both rollers and repeat after 32 ticks");
+    std::puts("MAP003 east arrows follow both rollers with independent pitch and seamless clock wrap");
     std::puts("HD frame bounds, mirror, attack, jump, recovery and retry OK");
 }
 #include "pc_motion.hpp"

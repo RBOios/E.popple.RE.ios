@@ -2534,10 +2534,16 @@ struct HDView:PixelCanvas {
     // increase together, so each diagonal x-y is one point along the belt.
     // Invert the projected circular arc to sample the same moving material
     // on both the flat run and the rollers. Distances are in HD pixels.
-    void eastBelt(int left,int right,int first) {
+    void eastBelt(int left,int right,int first,int pitch) {
         const auto &im=pack.rainArrows[0];
         if(!im.w || !im.h)return;
-        constexpr int radius=48,pitch=64,top=1969;
+        constexpr int radius=48,top=1969;
+        // About 105 original pixels per second at 60 ticks/s. Round the
+        // number of full pitches over the game clock's ten-minute cycle
+        // so the material advances normally across the 35999 -> 0 tick.
+        constexpr int cycle=36000;
+        const int repeats=(cycle*7/2+pitch/2)/pitch;
+        float phase=float((t%cycle)*repeats%cycle)*pitch/cycle;
         // At 45 degrees the outgoing surface turns behind the front rim.
         const int last=right+19;
         if(last+top+24<2*cx || first+top-10>=2*cx+W)return;
@@ -2557,12 +2563,17 @@ struct HDView:PixelCanvas {
                 int y=top+row-2*cy,x=top+row+q-2*cx;
                 if(unsigned(x)>=unsigned(W) || unsigned(y)>=unsigned(H))continue;
                 float v=row+0.5f-height;
-                float u=travel+v-2*(t%32)-left;
+                float u=travel+v-phase-left;
                 u-=pitch*std::floor((u+pitch/2)/pitch);
                 if(u< -9.5f || u>=9.5f || v< -8.5f || v>=8.5f)continue;
                 // Filter fractional texels on the turn. Treat samples
                 // outside the stamp as transparent, including its outline.
-                float fx=(u+9)*im.w/18-0.5f,fy=(v+8)*im.h/16-0.5f;
+                // Reuse the uphill stamp. Map its upper right, upper left
+                // and lower left corners onto (0,0), (18,5), (15,16).
+                // Invert that basis before sampling the premultiplied art.
+                const float a=u+9,b=v+8;
+                float fx=(1-(11*a+3*b)/213)*im.w-0.5f;
+                float fy=(18*b-5*a)/213*im.h-0.5f;
                 int sx=int(std::floor(fx)),sy=int(std::floor(fy));
                 int wx=int((fx-sx)*256),wy=int((fy-sy)*256);
                 int rgba[4]={};
@@ -2581,8 +2592,9 @@ struct HDView:PixelCanvas {
     }
     void eastArrows() {
         // The left roller of the first belt is obscured by the ledge.
-        eastBelt(342,519,294);
-        eastBelt(701,903,594);
+        // In the 320-wide reference the runs have different spacing.
+        eastBelt(342,519,294,154);
+        eastBelt(701,903,594,172);
     }
     void drawRain() {
         blit(pack.rainSky,-2*g.camera.backX,-2*g.camera.backY);
