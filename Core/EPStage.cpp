@@ -2530,6 +2530,60 @@ struct HDView:PixelCanvas {
         for(auto &p:pack.talk.frames.at(g.bubbleFrame()))
             blit(pack.talk.images.at(p.id),bx+2*p.x,by+2*p.y);
     }
+    // MAP003's short belts are seen obliquely. Across the belt, x and y
+    // increase together, so each diagonal x-y is one point along the belt.
+    // Invert the projected circular arc to sample the same moving material
+    // on both the flat run and the rollers. Distances are in HD pixels.
+    void eastBelt(int left,int right,int first) {
+        const auto &im=pack.rainArrows[0];
+        if(!im.w || !im.h)return;
+        constexpr int radius=48,pitch=64,top=1969;
+        // At 45 degrees the outgoing surface turns behind the front rim.
+        const int last=right+19;
+        if(last+top+24<2*cx || first+top-10>=2*cx+W)return;
+        for(int q=first;q<=last;++q) {
+            int roll=q-std::clamp(q,left,right);
+            float height=0,travel=float(q);
+            if(roll) {
+                constexpr float quarterPi=0.7853981634f;
+                float angle=std::asin((radius+roll)/(radius*std::sqrt(2.f)))-quarterPi;
+                height=radius*(1-std::cos(angle));
+                travel+=radius*angle-roll;
+            }
+            // The incoming edge is partly hidden behind the platform.
+            int light=std::min(256,(q-first+1)*24);
+            light=light*int(256-std::min(90.f,height*2))/256;
+            for(int row=int(height)-8;row<=int(height)+8;++row) {
+                int y=top+row-2*cy,x=top+row+q-2*cx;
+                if(unsigned(x)>=unsigned(W) || unsigned(y)>=unsigned(H))continue;
+                float v=row+0.5f-height;
+                float u=travel+v-2*(t%32)-left;
+                u-=pitch*std::floor((u+pitch/2)/pitch);
+                if(u< -9.5f || u>=9.5f || v< -8.5f || v>=8.5f)continue;
+                // Filter fractional texels on the turn. Treat samples
+                // outside the stamp as transparent, including its outline.
+                float fx=(u+9)*im.w/18-0.5f,fy=(v+8)*im.h/16-0.5f;
+                int sx=int(std::floor(fx)),sy=int(std::floor(fy));
+                int wx=int((fx-sx)*256),wy=int((fy-sy)*256);
+                int rgba[4]={};
+                for(int j=0;j<=1;++j)for(int i=0;i<=1;++i) {
+                    if(unsigned(sx+i)>=unsigned(im.w) || unsigned(sy+j)>=unsigned(im.h))continue;
+                    int weight=(i?wx:256-wx)*(j?wy:256-wy);
+                    auto src=im.pixels.data()+4*((sy+j)*im.w+sx+i);
+                    for(int c=0;c<4;++c)rgba[c]+=src[c]*weight;
+                }
+                auto dst=pixels+4*(y*W+x);
+                int alpha=((rgba[3]+32768)>>16)*light/255;
+                for(int c=0;c<3;++c)
+                    dst[c]=uint8_t((((rgba[c]+32768)>>16)*light+dst[c]*(256-alpha))>>8);
+            }
+        }
+    }
+    void eastArrows() {
+        // The left roller of the first belt is obscured by the ledge.
+        eastBelt(342,519,294);
+        eastBelt(701,903,594);
+    }
     void drawRain() {
         blit(pack.rainSky,-2*g.camera.backX,-2*g.camera.backY);
         if(g.view.rainPhase<6)blit(pack.rainMap,-2*cx,2*(640-cy));
@@ -2553,14 +2607,8 @@ struct HDView:PixelCanvas {
         const auto &h=g.view.hero;
         int phase=g.view.rainPhase;
         bool nut=phase==4 || phase==11 || phase==14 || phase==47;
+        if(g.view.hasRainEast && phase>=32) eastArrows();
         if(g.view.hasRainEast && phase>=39) {
-            if(phase<=44) {
-                for(int start:{1164,1334})for(int i=0;i<3;++i) {
-                    int d=(t+32*i)%96;
-                    auto &a=pack.rainArrows[6-std::min(6,std::min(d,96-d)/2)];
-                    blit(a,2*(start+d-cx)-a.w/2,2*(985-cy)-a.h/2);
-                }
-            }
             if(phase==39 || phase==41 || phase==43 || phase==49) {
                 int spot=phase==39?1146:phase==41?1236:phase==43?1428:2104;
                 int u=2*(spot-cx),v=2*((phase==39?960:phase==49?967:981)-cy)-70;

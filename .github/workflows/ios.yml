@@ -12,7 +12,7 @@ on:
           - macos-15-intel
           - macos-15
   push:
-    branches: [main, master]
+    branches: [port/0.9.4]
 
 permissions:
   contents: read

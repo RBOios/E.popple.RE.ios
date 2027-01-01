@@ -114,6 +114,37 @@ static void checkHD() {
     assert(g.motion.air<0 && !g.view.hero.punch && g.view.hero.x==1180);
     assert(!ep_stage_attach_hd(&g,"",nullptr,nullptr,0));
     assert(g.pack && g.view.hasFloor);
+    // Fill the whole arrow rectangle, including its transparent corners.
+    // Even this stamp must stay inside the two oblique roller silhouettes.
+    g.pack->rainArrows[0]={18,16,Bytes(18*16*4,255)};
+    for(int side=0;side<2;++side) {
+        g.camera.x=side?1270:1100;g.camera.y=940;
+        HDView view(g,out.data());
+        Bytes first;
+        bool entry=false,exit=false;
+        for(int time=0;time<=32;++time) {
+            std::fill(out.begin(),out.end(),0);
+            view.t=time;view.eastArrows();
+            if(!time)first=out;
+            if(time==32)assert(first==out);
+            int painted=0;
+            for(int y=0;y<EP_HD_H;++y)for(int x=0;x<EP_HD_W;++x) {
+                if(!out[4*(y*EP_HD_W+x)])continue;
+                int q=x-y+2*(view.cx-view.cy);
+                if(!side && q>560)continue; // other belt at the screen edge
+                assert(q>=(side?593:293) && q<=(side?922:538));
+                if(q<(side?687:334) && y>98)entry=true;
+                if(q>(side?906:522) && y>98)exit=true;
+                if(q>(side?710:350) && q<(side?900:515)) {
+                    assert(y>=81 && y<97);
+                    ++painted;
+                }
+            }
+            assert(painted>0);
+        }
+        assert(entry && exit);
+    }
+    std::puts("MAP003 east arrows wrap on both rollers and repeat after 32 ticks");
     std::puts("HD frame bounds, mirror, attack, jump, recovery and retry OK");
 }
 #include "pc_motion.hpp"
