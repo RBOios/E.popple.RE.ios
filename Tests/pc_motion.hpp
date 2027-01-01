@@ -451,8 +451,58 @@ static void checkRain(Game &game,bool heavy,int hp,Bytes &buf) {
                         for(int i=0;i<460 && v.rainPhase==46;++i)game.tick(walk);
                         assert(v.rainPhase==47 && v.remaining==7);
                         fight(47);fight(48);
-                        for(int i=0;i<460 && !v.complete;++i)game.tick(walk);
-                        assert(v.rainPhase==50 && v.complete==1 && !v.remaining && v.defeated==38);
+                        for(int i=0;i<460 && v.rainPhase!=50 && !v.complete;++i)game.tick(walk);
+                        assert(v.rainPhase==50 && v.complete==!v.hasSummit && v.defeated==38);
+                        if(v.hasSummit) {
+                            auto climb=[&] {
+                                assert(v.rainPhase==50 && v.remaining==9 && h.x==2104 && h.y==1090);
+                                assert(h.heavy==heavy && v.rainKey && v.rainSecondKey && v.specialKey);
+                                int hp=h.hp;
+                                for(int i=0;i<88;++i)game.tick(EP_UP);
+                                auto stop=h;
+                                for(int i=0;i<12;++i)game.tick(0);
+                                assert(h.x==stop.x && h.y==stop.y);
+                                for(int i=0;i<400 && v.rainPhase==50;++i) {
+                                    game.tick(EP_UP);
+                                    int ground=game.floor.heightAt(h.x,h.y,game.layout);
+                                    assert(ground>=428 && ground<=508 && game.control.ground==ground);
+                                    if(i%18==0)assert(ep_stage_draw(&game,buf.data(),int(buf.size()),0));
+                                }
+                                assert(v.rainPhase==51 && h.hp==hp && h.x==2000 && h.y==938);
+                            };
+                            climb();
+                            fight(51);fight(52);
+                            assert(v.remaining==2);
+                            for(int i=0;i<200 && h.x<2106;++i)game.tick(walk);
+                            jumpTo(55);
+                            assert(game.control.ground==572);
+                            fight(55);
+                            for(int i=0;i<150 && h.x<2220;++i)game.tick(walk);
+                            assert(game.tick(EP_JUMP)&EP_SOUND_JUMP);
+                            for(int n=1;n<32;++n)game.tick(EP_JUMP);
+                            for(int i=0;i<44;++i)game.tick(EP_JUMP);
+                            assert(v.rainPhase==58 && game.control.ground==612);
+                            game.tick(0);jumpTo(60);
+                            assert(game.control.ground==644);
+                            game.tick(0);jumpTo(62);
+                            assert(game.control.ground==668);
+                            for(int n=0;n<160;++n)game.tick(walk);
+                            assert(!v.complete && h.x==2424 && game.control.ground==684);
+                            game.tick(EP_UP);
+                            assert(v.complete==1 && v.rainPhase==63 && !v.remaining && v.defeated==47);
+                            assert(ep_stage_draw(&game,buf.data(),int(buf.size()),0));
+                            ep_stage_start_summit(&game,heavy);
+                            climb();
+                            for(int i=0;i<2400 && !v.complete;++i)game.tick(0);
+                            assert(v.complete<0 && !h.hp);
+                            ep_stage_start_summit(&game,heavy);
+                            assert(v.rainPhase==50 && !v.complete && h.hp==8 && v.remaining==9);
+                            std::puts("MAP003 summit climb, bridge, 9 guards, three jumps, exit and retry OK");
+                        } else {
+                            assert(!v.remaining);
+                            ep_stage_start_summit(&game,heavy);
+                            assert(v.complete==1 && v.rainPhase==50);
+                        }
                         assert(h.hp>0 && v.rainKey && v.rainSecondKey && v.specialKey);
                         assert(ep_stage_draw(&game,buf.data(),int(buf.size()),0));
                         ep_stage_start_rain_east(&game,heavy);

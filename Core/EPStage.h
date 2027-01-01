@@ -42,6 +42,7 @@ typedef struct {
     int hasRainKey,rainKey; // 16 ledge, 17 drop, 18 approach, 19..20 bolts, 21..24 climb, 25 handoff, 26 disk, 27 clear
     int hasRainLower,rainSecondKey; // 27..36 descent, 37 encounter, 38 silver disk, 39 clear
     int hasRainEast; // 39 approach, 40..44 belts, 45 motor, 46..48 guards, 49..50 stairs
+    int hasSummit; // 50 stairs, 51..52 landing, 53..54 fence, 55 guards, 56..61 steps, 62..63 exit
     int guide; // EP_GUIDE_* for the path above the lift
 } EPStageState;
 enum {
@@ -69,6 +70,7 @@ int ep_stage_attach_hd(void *handle, const char *root, EPStagePNG decode, char *
 enum { EP_HD_W=640, EP_HD_H=400 };
 void ep_stage_reset(void *handle);
 void ep_stage_start_next(void *handle);
+void ep_stage_start_summit(void *stage,int heavy);
 void ep_stage_start_rain_east(void *stage,int heavy);
 void ep_stage_start_rain_lower(void *stage,int heavy);
 void ep_stage_start_rain_key(void *stage,int heavy);

@@ -34,29 +34,29 @@ struct SessionLogTest {
         precondition(basic.items == [.play(.first), .open(.training)])
         precondition(!basic.back())
         precondition(basic.select(.play(.rain)) == nil && basic.focus == .play(.first))
-        for last in 2...23 {
+        for last in 2...24 {
             let points = Set(StartPoint.allCases.filter { $0.rawValue <= last })
             let menu = TitleMenu(points)
             precondition(visit(menu, depth: 0) == points)
             if last > 2 { precondition(menu.items[1] == .play(StartPoint(rawValue: last)!)) }
         }
         let full = TitleMenu(Set(StartPoint.allCases))
-        precondition(full.items == [.play(.first), .play(.rainEast), .open(.stages), .open(.training)])
+        precondition(full.items == [.play(.first), .play(.summit), .open(.stages), .open(.training)])
         var stages = full
         _ = stages.select(.open(.stages))
         precondition(stages.items == [.open(.one), .open(.early), .open(.late), .play(.boss1), .open(.three)])
         _ = stages.select(.open(.three))
         precondition(stages.items == [.play(.rain), .play(.belts), .play(.rainGate), .open(.threeEast)])
         _ = stages.select(.open(.threeEast))
-        precondition(stages.items == [.play(.rainDisk), .play(.rainLower), .play(.rainEast)])
+        precondition(stages.items == [.play(.rainDisk), .play(.rainLower), .play(.rainEast), .play(.summit)])
         precondition(stages.back() && stages.focus == .open(.threeEast))
-        print("Title menu: all 24 destinations, legacy packs, navigation, wrap and back OK")
+        print("Title menu: all 25 destinations, legacy packs, navigation, wrap and back OK")
     }
 
     static func main() throws {
         checkMenu()
         // The former entries[index] lookup crashed on menu IDs 10 and 11.
-        for id in 0...23 {
+        for id in 0...24 {
             guard let point = StartPoint(rawValue: id) else { fatalError("Missing start point") }
             precondition(point.isStage == (id != 1 && id != 2))
             for far in [false, true] {
@@ -80,7 +80,8 @@ struct SessionLogTest {
         precondition(StartPoint(rawValue: 21)?.logEntry(farBank: false) == "MAP003 위층 출입문에서 시작")
         precondition(StartPoint(rawValue: 22)?.logEntry(farBank: false) == "MAP003 첫 디스크 열쇠 획득 후 시작")
         precondition(StartPoint(rawValue: 23)?.logEntry(farBank: false) == "MAP003 두 번째 디스크 열쇠 획득 후 시작")
-        precondition(StartPoint(rawValue: 24) == nil)
+        precondition(StartPoint(rawValue: 24)?.logEntry(farBank: false) == "MAP003 동쪽 계단에서 시작")
+        precondition(StartPoint(rawValue: 25) == nil)
         precondition(StartPoint(rawValue: -1) == nil && StartPoint(rawValue: Int.max) == nil)
         print("Start point IDs and retry labels passed")
         let fm = FileManager.default

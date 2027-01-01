@@ -389,6 +389,96 @@ struct Game {
         followRainEast();
         return ev;
     }
+    // The stair turn is narrow. Follow the tread centers while Up is held,
+    // and leave the two landings free for normal movement and combat.
+    void arriveSummit() {
+        auto &h=view.hero;
+        h={2104,1090,0,1,h.heavy,0,0,h.hp,0};
+        hardware={};control=Control{};damageTimer=rideAge=0;
+        control.ground=motion.ground=floor.heightAt(h.x,h.y,layout);
+        view.rainPhase=50;view.enemies=47;view.defeated=38;
+        view.rainKey=view.rainSecondKey=1;
+        camera={1960,830,320,67};
+    }
+    void followSummit() {
+        const auto &h=view.hero;
+        camera.x+=std::clamp(std::clamp(h.x-144,1792,2240)-camera.x,-4,4);
+        camera.y+=std::clamp(std::clamp(heroY()-129,256,900)-camera.y,-5,5);
+        camera.backX=320;
+    }
+    unsigned climbSummit(unsigned input) {
+        auto &h=view.hero;
+        if(!(input&EP_UP)) {control.frame=h.walk=0;return 0;}
+        static constexpr Point corners[]={{2150,1070},{2150,1020},{2112,996},{2000,996},{2000,938}};
+        auto target=corners[rideAge];
+        int dx=sign(target.x-h.x),dy=sign(target.y-h.y);
+        if(h.x!=target.x) {h.x+=dx;h.face=dx;}
+        if(h.y!=target.y)h.y+=dy;
+        h.walk=1+h.walk%(h.heavy?44:30);
+        control.frame=(h.heavy?75:93)+h.walk-1;
+        control.ground=motion.ground=floor.heightAt(h.x,h.y,layout);
+        followSummit();
+        if(h.x==target.x && h.y==target.y && ++rideAge==5) {
+            h.face=1;rideAge=0;control.interrupt(h);
+            hardware[0]={2088,934,10,0};hardware[1]={2126,935,10,25};
+            hardware[0].lane=-4;hardware[1].lane=4;
+            view.rainPhase=51;
+            return EP_SOUND_PICK;
+        }
+        return 0;
+    }
+    unsigned summitJump(unsigned edge) {
+        const int phase=view.rainPhase;
+        auto &h=view.hero;
+        unsigned ev=0;
+        if(phase==58 || phase==60) {
+            if(!(edge&EP_JUMP))return 0;
+            ++view.rainPhase;ev=EP_SOUND_JUMP;
+        }
+        if(!rideAge) {
+            rideStart={h.x,h.y};h.face=1;h.walk=h.punch=0;
+            control=Control{};
+        }
+        static constexpr Point land[]={{2170,876},{2272,876},{2320,876},{2360,876}};
+        Point goal=land[view.rainPhase==54?0:1+(view.rainPhase-57)/2];
+        const int n=++rideAge;
+        int from=floor.heightAt(rideStart.x,rideStart.y,layout);
+        int to=floor.heightAt(goal.x,goal.y,layout);
+        h.x=rideStart.x+(goal.x-rideStart.x)*n/32;
+        h.y=rideStart.y+(goal.y-rideStart.y)*n/32;
+        control.ground=motion.ground=from+(to-from)*n/32;
+        h.z=n*(32-n)*46/256;
+        control.frame=pack->moves[h.heavy].jump[n-1];
+        if(n==32) {
+            rideAge=0;control.interrupt(h);
+            if(++view.rainPhase==55) {
+                hardware={};
+                hardware[0]={2220,876,12,0};hardware[1]={2234,880,12,55};
+            }
+        }
+        followSummit();
+        return ev;
+    }
+    unsigned advanceSummit(int phase,unsigned input) {
+        auto &h=view.hero;
+        if(phase==51 && view.defeated==40) {
+            hardware={};
+            for(int i=0;i<5;++i) {
+                hardware[i]={2150+12*i,934,3,18*i};
+                hardware[i].lane=(i%3-1)*4;
+            }
+            view.rainPhase=52;
+        }
+        if(phase==52 && view.defeated==45)view.rainPhase=53;
+        if(phase==55 && view.defeated==47)view.rainPhase=56;
+        followSummit();
+        if(phase==62 && h.x>=2410 && (input&EP_UP) && !control.airborne() &&
+           !h.punch && view.rainKey && view.rainSecondKey) {
+            view.rainPhase=63;view.complete=1;
+            return EP_SOUND_PICK;
+        }
+        return 0;
+    }
     unsigned advanceRainEast(int phase) {
         auto &h=view.hero;
         if(phase==45 && view.defeated==31)view.rainPhase=46;
@@ -407,7 +497,8 @@ struct Game {
         if(phase==48 && view.defeated==38)view.rainPhase=49;
         followRainEast();
         if(phase==49 && h.x>=2100 && !control.airborne() && !h.punch) {
-            view.rainPhase=50;view.complete=1;
+            if(view.hasSummit)arriveSummit();
+            else {view.rainPhase=50;view.complete=1;}
             return EP_SOUND_PICK;
         }
         return 0;
@@ -450,6 +541,16 @@ struct Game {
         if(damageTimer)--damageTimer;
         const int phase=view.rainPhase;
         const bool east=phase>=39 && view.hasRainEast;
+        const bool summit=phase>=50 && view.hasSummit;
+        if(summit) {
+            if(phase==50)return climbSummit(input);
+            if(phase==54 || (phase>=57 && phase<=61))return summitJump(edge);
+            if(((phase==53 && h.x>=2096) || (phase==56 && h.x>=2210)) &&
+               (edge&EP_JUMP) && !control.airborne() && !damageTimer && !h.punch) {
+                ++view.rainPhase;rideAge=0;
+                return EP_SOUND_JUMP|summitJump(edge);
+            }
+        }
         if(east && phase<=44)return crossRainEast(input,edge);
         if(!east && phase>=27 && view.hasRainLower)return lowerTick(input,edge);
         const bool keyRoute=!east && phase>=16;
@@ -475,7 +576,7 @@ struct Game {
             control.interrupt(h);h.heavy^=1;ev|=EP_SOUND_SWAP;
         }
         if(phase==23) {followRainKey();return ev;}
-        const bool guards=phase==8 || phase==9;
+        const bool guards=phase==8 || phase==9 || phase==55;
         const bool stairs=phase>=11;
         if(phase==6 || (phase==9 && h.x<=510 && h.y<=995 && !control.airborne())) {
             if(edge&EP_JUMP) {
@@ -493,8 +594,13 @@ struct Game {
         if(dx>0 && !dy && h.x<=112 && h.y<1082)dy=1;
         if(view.rainPhase==5 && dx>0 && !dy && h.x>=380 && h.y>1060)dy=-1;
         const bool motor=phase==45;
-        const bool nut=phase==4 || phase==11 || phase==14 || phase==47;
-        if(east) {
+        const bool nut=phase==4 || phase==11 || phase==14 || phase==47 || phase==51;
+        if(summit) {
+            if(dx && !dy) {
+                int lane=phase<=53?935:876;
+                if(h.y<lane-2 || h.y>lane+2)dy=sign(lane-h.y);
+            }
+        } else if(east) {
             if(dx && !dy && h.y>1102)dy=-1;
             if(dx && !dy && h.y<1086)dy=1;
         } else if(keyRoute && dx && !dy) {
@@ -508,6 +614,7 @@ struct Game {
         int limit=phase<=2?310:phase<5?424:446;
         int keyLimit=phase==16?1196:phase==26?1508:1500;
         int eastLimit=phase==45?1840:phase<49?2060:2120;
+        if(summit)eastLimit=phase<=52?2056:phase==53?2120:phase<=56?2236:2424;
         auto deck=terrain(east?eastLimit:keyRoute?keyLimit:stairs?(phase==11?886:1188):guards?650:limit);
         if(keyRoute || east)deck.rainRoute=phase;
         deck.rainStairs=stairs;
@@ -566,7 +673,7 @@ struct Game {
                 }
             }
             if(guards) {
-                bool hit=e.guard.step(e.x,e.y,e.face,floor,layout,pack->cast[3],h,control.ground,true,false);
+                bool hit=e.guard.step(e.x,e.y,e.face,floor,layout,pack->cast[phase==55?7:3],h,control.ground,true,false);
                 e.frame=e.guard.frame;
                 if(hit) {
                     h.hurt=66;damageTimer=9;--h.hp;ev|=EP_STAGE_DAMAGE;
@@ -587,7 +694,7 @@ struct Game {
                     // Approach from the open side of the raised screw head.
                     // Stay below the raised door posts until both actors
                     // reach the wide landing on the east side.
-                    int targetY=east?std::clamp(h.y+e.lane,1083,1108):keyRoute?std::clamp(h.y+e.lane,922,945):stairs?std::clamp(h.y+e.lane,914,
+                    int targetY=summit?std::clamp(h.y+e.lane,930,941):east?std::clamp(h.y+e.lane,1083,1108):keyRoute?std::clamp(h.y+e.lane,922,945):stairs?std::clamp(h.y+e.lane,914,
                                      std::min(h.x,e.x)>=1100?940:926):
                                      std::clamp(h.y+e.lane,1056,1111);
                     if(std::abs(targetY-e.y)>2 && (!nut || e.age%2))e.y+=sign(targetY-e.y);
@@ -609,6 +716,7 @@ struct Game {
                 if(age>=(motor?105:nut?91:51))e.attack=0;
             }
         }
+        if(summit)return ev|advanceSummit(phase,input);
         if(east)return ev|advanceRainEast(phase);
         if(phase==2 && view.defeated==5)rainWave(3);
         if(phase==3 && view.defeated==10)rainWave(4);
@@ -928,6 +1036,7 @@ struct Game {
         view.hasRainKey=view.hasRainGate && pack->rainKeyMap.w!=0;
         view.hasRainLower=view.hasRainKey && pack->rainLowerMap.w!=0;
         view.hasRainEast=view.hasRainLower && pack->rainEastMap.w!=0;
+        view.hasSummit=view.hasRainEast && pack->rainSummit.w!=0;
         view.mapIndex=layout.rain?3:view.bossPhase?5:layout.third?2:int(layout.second);
         view.pickupTarget=pickupTarget();
         view.guide=upperGuide().hint;
@@ -2596,6 +2705,41 @@ struct HDView:PixelCanvas {
         eastBelt(342,519,294,154);
         eastBelt(701,903,594,172);
     }
+    void summitDetails() {
+        const auto &h=g.view.hero;
+        const int phase=g.view.rainPhase;
+        if(phase>=39)blit(pack.warningSign,2*(1538-cx),2*(908-cy));
+        if(phase<50)return;
+        for(int i=0;i<16;++i)
+            blit(pack.fence,2*(2052+16*i-cx),2*(672-cy));
+        const auto &door=pack.summitDoor;
+        int blink=std::max(0,4-std::abs((t%163)/3-4));
+        for(int i=0;i<2;++i) {
+            int x=2*(2396+53*i-cx),y=2*(413-cy);
+            int look=std::clamp((h.x-2422)/4,-15,15);
+            blit(door[0],x+look-9,y-8);
+            auto &lid=door[1+i*4+std::max(0,blink-1)];
+            blit(lid,x-lid.w/2,y-24);
+        }
+        int opening=phase==63?38:phase==62?std::clamp(h.x-2376,0,38):0;
+        int x=2*(2394-cx);
+        blit(door[9],x,2*(421-cy)-opening,false,false,opening);
+        blit(door[10],x,2*(449-cy)+opening,false,false,0,opening);
+        // Keep the cue above the actor and clear it during combat or flight.
+        Point p{};
+        switch(phase) {
+        case 50:p={2146,938};break;
+        case 53:p={2108,718};break;
+        case 56:p={2220,604};break;
+        case 58:p={2320,532};break;
+        case 60:p={2360,508};break;
+        case 62:p={2424,486};break;
+        default:return;
+        }
+        int u=2*(p.x-cx),v=2*(p.y-cy)-72+std::abs(t%36-18)/2;
+        if(std::abs(p.x-h.x)<40)v=std::min(v,2*(g.heroY()-cy)-124);
+        for(int i=-12;i<=12;++i)box(u+i,v-std::abs(i),2,5,gold);
+    }
     void drawRain() {
         blit(pack.rainSky,-2*g.camera.backX,-2*g.camera.backY);
         if(g.view.rainPhase<6)blit(pack.rainMap,-2*cx,2*(640-cy));
@@ -2603,8 +2747,12 @@ struct HDView:PixelCanvas {
         else if(g.view.hasRainKey && g.view.rainPhase>=16)blit(pack.rainKeyMap,2*(960-cx),2*(256-cy));
         else if(g.view.hasRainGate && g.view.rainPhase>=11)blit(pack.rainGate,2*(640-cx),2*(192-cy));
         else blit(pack.rainBelts,2*(256-cx),2*(320-cy));
-        if(g.view.hasRainEast && g.view.rainPhase>=39)
+        if(g.view.hasSummit && g.view.rainPhase>=50) {
+            blit(pack.rainSummit,2*(1792-cx),2*(256-cy));
+            blit(pack.rainEastMap,2*(1536-cx),2*(768-cy),false,false,416);
+        } else if(g.view.hasRainEast && g.view.rainPhase>=39)
             blit(pack.rainEastMap,2*(1536-cx),2*(768-cy));
+        if(g.view.hasSummit)summitDetails();
         if(g.view.hasRainBelts) {
             auto arrows=[&](int x,int y,int length,int count) {
                 for(int i=0;i<count;++i) {
@@ -2618,7 +2766,7 @@ struct HDView:PixelCanvas {
         }
         const auto &h=g.view.hero;
         int phase=g.view.rainPhase;
-        bool nut=phase==4 || phase==11 || phase==14 || phase==47;
+        bool nut=phase==4 || phase==11 || phase==14 || phase==47 || phase==51;
         if(g.view.hasRainEast && phase>=32) eastArrows();
         if(g.view.hasRainEast && phase>=39) {
             if(phase==39 || phase==41 || phase==43 || phase==49) {
@@ -2679,7 +2827,7 @@ struct HDView:PixelCanvas {
             bool rising=phase==11 && e.age<32;
             if(rising)y=2*(530-48*e.age/32-e.age*(32-e.age)/8-cy);
             else shadow(x,y);
-            actor(phase==8?3:phase==45?14:nut?11:10,e.frame,x,y,e.face,e.flash>3);
+            actor(phase==8?3:phase==55?7:phase==45?14:nut?11:10,e.frame,x,y,e.face,e.flash>3);
             const bool warning=phase==45 ? e.attack>=22 && e.attack<=43 :
                                e.attack && e.attack<=(nut?35:27);
             if(e.guard.warning || warning) {
@@ -3392,13 +3540,20 @@ int ep_stage_attach_hd(void *handle,const char *root,EPStagePNG decode,char *err
         }
         if(pack->rainMap.w) {
             auto &map=pack->rainLayout;
-            map.second=map.rain=true;map.width=pack->rainEastMap.w?2304:pack->rainKeyMap.w?1728:pack->rainGate.w?1408:pack->rainBelts.w?1024:640;map.height=1200;
+            map.second=map.rain=true;map.width=pack->rainSummit.w?2560:pack->rainEastMap.w?2304:pack->rainKeyMap.w?1728:pack->rainGate.w?1408:pack->rainBelts.w?1024:640;map.height=1200;
             map.min={90,1067};map.max={98,1067};map.view={0,710};
             map.slopes=first.slopes;map.patterns=first.patterns;
             if(pack->rainKeyMap.w) {
                 auto &f=pack->rainFloor;
                 require(f.heightAt(1240,932,map)==676 && f.heightAt(1380,878,map)==716 &&
                         f.heightAt(1438,865,map)==732 && f.heightAt(1467,865,map)==732,hd::formatError);
+            }
+            if(pack->rainSummit.w) {
+                const auto &f=pack->rainFloor;
+                require(!pack->cast[7].frames.empty() && f.heightAt(2000,938,map)==508 &&
+                        f.heightAt(2110,934,map)==516 && f.heightAt(2170,876,map)==572 &&
+                        f.heightAt(2272,876,map)==612 && f.heightAt(2320,876,map)==644 &&
+                        f.heightAt(2360,876,map)==668 && f.heightAt(2424,876,map)==684,hd::formatError);
             }
             if(pack->rainEastMap.w) {
                 auto &f=pack->rainFloor;
@@ -3453,6 +3608,13 @@ void ep_stage_start_map3(void *handle,int heavy) {
     if(g.view.hasMap3) {
         g.startTerminal(heavy!=0,true);g.arriveRain();g.sync();
     }
+}
+void ep_stage_start_summit(void *handle,int heavy) {
+    if(!handle)return;
+    auto &g=*static_cast<ep::Game*>(handle);
+    if(!g.view.hasSummit)return;
+    ep_stage_start_map3(handle,heavy);
+    g.arriveSummit();g.sync();
 }
 void ep_stage_start_rain_east(void *handle,int heavy) {
     if(!handle)return;

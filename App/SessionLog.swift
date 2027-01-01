@@ -5,7 +5,7 @@ import Foundation
 enum StartPoint: Int, CaseIterable {
     case first = 0, solo = 1, pair = 2, next = 3, lift = 4, north = 5
     case returnPath = 6, crossing = 7, rewards = 8, island = 9
-    case candy = 10, west = 11, posts = 12, east = 13, ramp = 14, disk = 15, terminal = 16, boss1 = 17, rain = 18, belts = 19, rainGate = 20, rainDisk = 21, rainLower = 22, rainEast = 23
+    case candy = 10, west = 11, posts = 12, east = 13, ramp = 14, disk = 15, terminal = 16, boss1 = 17, rain = 18, belts = 19, rainGate = 20, rainDisk = 21, rainLower = 22, rainEast = 23, summit = 24
 
     var isStage: Bool { self != .solo && self != .pair }
 
@@ -23,6 +23,7 @@ enum StartPoint: Int, CaseIterable {
         case .island: return "MAP002 디스크 전투 후 시작"
         case .candy: return "MAP002 사탕부터 시작"
         case .west: return farBank ? "MAP002 무너지는 다리부터 시작" : "MAP002 서쪽 길부터 시작"
+        case .summit: return "MAP003 동쪽 계단에서 시작"
         case .rainEast: return "MAP003 두 번째 디스크 열쇠 획득 후 시작"
         case .rainLower: return "MAP003 첫 디스크 열쇠 획득 후 시작"
         case .rainDisk: return "MAP003 위층 출입문에서 시작"
@@ -60,7 +61,7 @@ struct TitleMenu {
             case .early: return [.crossing, .rewards, .island, .west, .posts]
             case .late: return [.candy, .east, .ramp, .disk, .terminal]
             case .three: return [.rain, .belts, .rainGate]
-            case .threeEast: return [.rainDisk, .rainLower, .rainEast]
+            case .threeEast: return [.rainDisk, .rainLower, .rainEast, .summit]
             case .training: return [.solo, .pair]
             default: return []
             }

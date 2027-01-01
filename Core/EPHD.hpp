@@ -552,8 +552,10 @@ struct Pack {
     bool extended() const {return moves[0].extra.enabled();}
     bool stageEnemies=false;
     Bank cast[15];
-    Image rainMap,rainSky,rainBelts,rainGate,rainKeyMap,rainLowerMap,rainEastMap;
+    Image rainMap,rainSky,rainBelts,rainGate,rainKeyMap,rainLowerMap,rainEastMap,rainSummit;
     std::array<Image,7> rainArrows;
+    std::array<Image,11> summitDoor;
+    Image fence,warningSign;
     Floor rainFloor;
     Layout rainLayout;
     void loadRain(Source &src) {
@@ -591,6 +593,16 @@ struct Pack {
                             auto &motor=cast[14];
                             motor.add(0,23);motor.add(266,370);motor.add(372,394);
                             motor.load(src,"MOTORX");
+                            if(src.has(src.paths.art()+"stage-maps/MAP003-summit.png")) {
+                                src.remaining+=1536*1440*4+256*1024;
+                                rainSummit=src.image("stage-maps/MAP003-summit",1536,1440);
+                                for(int i=0;i<=10;++i) {
+                                    const std::string prefix=i<10?"000":"00";
+                                    summitDoor[i]=src.image("objects/BACKST3/"+prefix+std::to_string(i));
+                                }
+                                fence=src.image("objects/BACKST3/0059");
+                                warningSign=src.image("objects/BACKST3/0079");
+                            }
                         }
                     }
                 }
