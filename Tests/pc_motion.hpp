@@ -293,6 +293,55 @@ static int inspectPNG(const uint8_t *png,int length,int,int,int,int,int,int,uint
     return length>=24 && png && png[0]==137 && png[1]=='P';
 }
 
+static void checkCliff(Game &game,bool heavy,Bytes &buf) {
+    auto &v=game.view;
+    auto &h=v.hero;
+    assert(v.mapIndex==4 && v.cliffPhase==1 && v.remaining==6 && !v.complete);
+    assert(h.heavy==int(heavy) && v.specialKey && v.rainKey && v.rainSecondKey);
+    auto walk=[&](int x) {
+        for(int i=0;i<250 && h.x<x;++i)game.tick(EP_RIGHT|EP_TOUCH_MOVE);
+        assert(h.x>=x && !v.complete);
+    };
+    auto leap=[&](int next,int ground) {
+        assert(game.tick(EP_JUMP)&EP_SOUND_JUMP);
+        for(int i=0;i<60 && v.cliffPhase!=next;++i) {
+            game.tick(EP_JUMP);
+            if(i%10==0)assert(ep_stage_draw(&game,buf.data(),int(buf.size()),0));
+        }
+        assert(v.cliffPhase==next && h.z==0 && game.control.ground==ground);
+        game.tick(0);
+    };
+    auto fight=[&](int count) {
+        for(int i=0;i<1600 && !v.complete && v.defeated<count;++i) {
+            game.tick(EP_HIT);
+            if(i%17==0)assert(ep_stage_draw(&game,buf.data(),int(buf.size()),0));
+        }
+        assert(v.defeated==count && h.hp>0);
+        for(int i=0;i<70;++i)game.tick(0);
+    };
+    for(int i=0;i<160;++i)game.tick(EP_RIGHT|EP_TOUCH_MOVE);
+    assert(h.x==151 && v.cliffPhase==1);
+    leap(3,532);fight(1);walk(306);
+    leap(6,532);fight(2);walk(532);
+    leap(12,564);
+    for(int i=0;i<30;++i)game.tick(EP_UP);
+    int start=h.x;
+    for(int i=0;i<10;++i)game.tick(0);
+    assert(start==h.x);
+    for(int i=0;i<200 && v.cliffPhase==12;++i)game.tick(EP_RIGHT);
+    assert(v.cliffPhase==8 && game.control.ground==596);
+    fight(3);walk(786);
+    leap(11,300);fight(6);
+    assert(v.complete==1 && !v.remaining);
+    ep_stage_start_cliff(&game,heavy);
+    walk(140);leap(3,532);
+    for(int i=0;i<2500 && !v.complete;++i)game.tick(0);
+    assert(v.complete==-1 && !h.hp);
+    ep_stage_start_cliff(&game,heavy);
+    assert(v.cliffPhase==1 && h.hp==8 && !v.complete && v.remaining==6);
+    std::puts("MAP004 entry, both gaps, climb, drop, six guards and retry OK");
+}
+
 static void checkRain(Game &game,bool heavy,int hp,Bytes &buf) {
     auto &v=game.view;
     auto &h=v.hero;
@@ -488,8 +537,15 @@ static void checkRain(Game &game,bool heavy,int hp,Bytes &buf) {
                             assert(game.control.ground==668);
                             for(int n=0;n<160;++n)game.tick(walk);
                             assert(!v.complete && h.x==2424 && game.control.ground==684);
+                            int carry=h.hp;
                             game.tick(EP_UP);
-                            assert(v.complete==1 && v.rainPhase==63 && !v.remaining && v.defeated==47);
+                            if(v.hasCliff) {
+                                assert(h.hp==carry);
+                                checkCliff(game,heavy,buf);
+                            } else {
+                                ep_stage_start_cliff(&game,heavy);
+                                assert(v.complete==1 && v.rainPhase==63 && !v.remaining && v.defeated==47);
+                            }
                             assert(ep_stage_draw(&game,buf.data(),int(buf.size()),0));
                             ep_stage_start_summit(&game,heavy);
                             climb();

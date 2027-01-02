@@ -5,7 +5,7 @@ import Foundation
 enum StartPoint: Int, CaseIterable {
     case first = 0, solo = 1, pair = 2, next = 3, lift = 4, north = 5
     case returnPath = 6, crossing = 7, rewards = 8, island = 9
-    case candy = 10, west = 11, posts = 12, east = 13, ramp = 14, disk = 15, terminal = 16, boss1 = 17, rain = 18, belts = 19, rainGate = 20, rainDisk = 21, rainLower = 22, rainEast = 23, summit = 24
+    case candy = 10, west = 11, posts = 12, east = 13, ramp = 14, disk = 15, terminal = 16, boss1 = 17, rain = 18, belts = 19, rainGate = 20, rainDisk = 21, rainLower = 22, rainEast = 23, summit = 24, cliff = 25
 
     var isStage: Bool { self != .solo && self != .pair }
 
@@ -23,6 +23,7 @@ enum StartPoint: Int, CaseIterable {
         case .island: return "MAP002 디스크 전투 후 시작"
         case .candy: return "MAP002 사탕부터 시작"
         case .west: return farBank ? "MAP002 무너지는 다리부터 시작" : "MAP002 서쪽 길부터 시작"
+        case .cliff: return "MAP004 바위 지대에서 시작"
         case .summit: return "MAP003 동쪽 계단에서 시작"
         case .rainEast: return "MAP003 두 번째 디스크 열쇠 획득 후 시작"
         case .rainLower: return "MAP003 첫 디스크 열쇠 획득 후 시작"
@@ -95,15 +96,16 @@ struct TitleMenu {
             let groups: [Section] = [.one, .early, .late]
             var rows = groups.filter { !available.isDisjoint(with: $0.points) }.map(Item.open)
             if available.contains(.boss1) { rows.append(.play(.boss1)) }
-            if available.contains(.belts) || available.contains(.rainGate) ||
+            if available.contains(.cliff) || available.contains(.belts) || available.contains(.rainGate) ||
                 !available.isDisjoint(with: Section.threeEast.points) { rows.append(.open(.three)) }
             else if available.contains(.rain) { rows.append(.play(.rain)) }
             return rows
         case .three:
             var rows = section.points.filter { available.contains($0) }.map(Item.play)
             let east = Section.threeEast.points.filter { available.contains($0) }
-            if rows.count + east.count > 5 { rows.append(.open(.threeEast)) }
+            if rows.count + east.count + (available.contains(.cliff) ? 1 : 0) > 5 { rows.append(.open(.threeEast)) }
             else { rows += east.map(Item.play) }
+            if available.contains(.cliff) { rows.append(.play(.cliff)) }
             return rows
         default:
             return section.points.filter { available.contains($0) }.map(Item.play)

@@ -44,7 +44,7 @@ struct Control {
             return floor.heightAt(x,y,map);
         }
         int support(int x,int y) const {
-            if(rainStairs)return height(x,y);
+            if(rainStairs || map.cliff)return height(x,y);
             return std::max({height(x-8,y),height(x,y),height(x+8,y)});
         }
         bool slope(int x,int y,int z) const {
@@ -58,7 +58,16 @@ struct Control {
         const int fy=std::clamp(h.y*256+ry+vy,0,(t.map.height-1)*256);
         auto take=[&](int x,int y) {
             int z=t.support(x/256,y/256);
-            if(t.rainRoute) {
+            if(t.map.cliff) {
+                // The ledges are vertically stacked. Restrict each encounter
+                // to its own walkable strip, including during running jumps.
+                int px=x/256,py=y/256;
+                if(t.limit<=560) {
+                    if(py<2353 || py>2374 || (z!=532 && z!=535))return false;
+                } else if(t.limit<=808) {
+                    if(px<730 || py<2234 || py>2246 || z!=596)return false;
+                } else if(px<888 || py<2297 || py>2323 || (z!=300 && z!=304))return false;
+            } else if(t.rainRoute) {
                 int px=x/256,py=y/256;
                 if(t.rainRoute>=50) {
                     if(t.rainRoute<=53) {

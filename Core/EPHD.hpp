@@ -140,7 +140,9 @@ struct Source {
         auto p=read(paths.art()+name+".png",32*1024*1024);
         auto [sw,sh]=dimensions(p);
         if(w) {
-            if(w==1280 && h==800)require(sw==2560 && sh==1600,formatError);
+            if(w==2304 && h==1600)require(sw==4608 && sh==3200,formatError);
+            else if(w==1280 && h==586)require(sw==3840 && sh==1756,formatError);
+            else if(w==1280 && h==800)require(sw==2560 && sh==1600,formatError);
             else if(w==1536 && h==800)require(sw==3072 && sh==1600,formatError);
             else if(w==1536 && h==1440)require(sw==3072 && sh==2880,formatError);
             else if(w==1280 && h==839)require(sw==3840 && sh==2517,formatError);
@@ -552,6 +554,20 @@ struct Pack {
     bool extended() const {return moves[0].extra.enabled();}
     bool stageEnemies=false;
     Bank cast[15];
+    Image cliffMap,cliffSky;
+    std::array<Image,11> cliffDoor;
+    Floor cliffFloor;
+    Layout cliffLayout;
+    void loadCliff(Source &src) {
+        auto data=src.read(src.paths.raw()+"da5/MAP004.DAT",24004);
+        require(data.size()==24004 && word(data,0)==80 && word(data,2)==150,formatError);
+        cliffFloor.load(src.read(src.paths.raw()+"da5/FLOOR4.DAT",336012));
+        require(cliffFloor.cols==160 && cliffFloor.rows==300 && cliffFloor.base==300,formatError);
+        src.remaining+=18*1024*1024;
+        cliffMap=src.image("stage-maps/MAP004-entry",2304,1600);
+        cliffSky=src.image("backdrops/masters/ST4BACK",1280,586);
+        for(int i=0;i<11;++i)cliffDoor[i]=src.image("objects/BACKST4/00"+std::to_string(42+i));
+    }
     Image rainMap,rainSky,rainBelts,rainGate,rainKeyMap,rainLowerMap,rainEastMap,rainSummit;
     std::array<Image,7> rainArrows;
     std::array<Image,11> summitDoor;
@@ -602,6 +618,7 @@ struct Pack {
                                 }
                                 fence=src.image("objects/BACKST3/0059");
                                 warningSign=src.image("objects/BACKST3/0079");
+                                if(src.has(src.paths.art()+"stage-maps/MAP004-entry.png"))loadCliff(src);
                             }
                         }
                     }

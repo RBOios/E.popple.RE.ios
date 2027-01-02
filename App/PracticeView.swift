@@ -51,7 +51,7 @@ private final class PracticeSession: ObservableObject {
     @Published var padCount = 0
     @Published var buttons = Set<PadKey>()
     @Published private(set) var touchRun = TouchRun()
-    var mapTitle: String { state.bossPhase > 0 ? "MAPBOSS1" : state.mapIndex == 3 ? "MAP003" : state.mapIndex == 2 ? "MAP002" : state.mapIndex == 1 ? "MAP001" : "MAP000" }
+    var mapTitle: String { state.bossPhase > 0 ? "MAPBOSS1" : state.mapIndex == 4 ? "MAP004" : state.mapIndex == 3 ? "MAP003" : state.mapIndex == 2 ? "MAP002" : state.mapIndex == 1 ? "MAP001" : "MAP000" }
     var supportsRun: Bool { inStage && state.pcMotion != 0 }
     @Published var autoPick = true
     @Published var hiphop = false
@@ -150,6 +150,7 @@ private final class PracticeSession: ObservableObject {
         let folder = hiphop ? "music-hiphop" : "music"
         let track: String
         if inStage && state.bossPhase > 0 { track = "Track05_Boss1.wav" }
+        else if inStage && state.mapIndex == 4 { track = "Track07_Stage4.wav" }
         else if inStage && state.mapIndex == 3 { track = "Track06_Stage3.wav" }
         else { track = "Track03_Stage0-1.wav" }
         let path = audio.appendingPathComponent(folder + "/" + track)
@@ -197,6 +198,7 @@ private final class PracticeSession: ObservableObject {
         if map.hasDiskLift == 1 { points.insert(.disk) }
         if map.hasTerminal == 1 { points.insert(.terminal) }
         if map.hasBoss1 == 1 { points.insert(.boss1) }
+        if map.hasCliff == 1 { points.insert(.cliff) }
         if map.hasSummit == 1 { points.insert(.summit) }
         if map.hasRainEast == 1 { points.insert(.rainEast) }
         if map.hasRainLower == 1 { points.insert(.rainLower) }
@@ -240,9 +242,13 @@ private final class PracticeSession: ObservableObject {
         previous = allKeys
         sound("SELECT3")
     }
-    var canRetryUpper: Bool { inStage && (state.mapIndex == 3 || state.bossPhase > 0 || (state.upper != 0 || state.mapIndex == 2) && (state.complete <= 0 || state.crossing == 11 || state.crossing == 19 || state.crossing == 49 || state.crossing == 63 || state.crossing == 76 || state.crossing == 98)) }
+    var canRetryUpper: Bool { inStage && (state.mapIndex == 4 || state.mapIndex == 3 || state.bossPhase > 0 || (state.upper != 0 || state.mapIndex == 2) && (state.complete <= 0 || state.crossing == 11 || state.crossing == 19 || state.crossing == 49 || state.crossing == 63 || state.crossing == 76 || state.crossing == 98)) }
     func restart() {
         if canRetryUpper {
+            if state.mapIndex == 4 {
+                begin(StartPoint.cliff.rawValue, heavy: state.hero.heavy)
+                return
+            }
             if state.mapIndex == 3 {
                 if state.hasSummit == 1 && state.rainPhase >= 50 {
                     begin(StartPoint.summit.rawValue, heavy: state.hero.heavy)
@@ -342,6 +348,7 @@ private final class PracticeSession: ObservableObject {
             case .island: ep_stage_start_island(stage.engine, heavy)
             case .candy: ep_stage_start_trade(stage.engine, heavy)
             case .west: ep_stage_start_west(stage.engine, heavy, farBank ? 1 : 0)
+            case .cliff: ep_stage_start_cliff(stage.engine, heavy)
             case .summit: ep_stage_start_summit(stage.engine, heavy)
             case .rainEast: ep_stage_start_rain_east(stage.engine, heavy)
             case .rainLower: ep_stage_start_rain_lower(stage.engine, heavy)
@@ -614,7 +621,12 @@ private final class PracticeSession: ObservableObject {
             if events & UInt32(EP_STAGE_RUN) != 0 { sound(state.hero.heavy == 0 ? "JUMPR1" : "JUMPR2") }
             else if events & UInt32(EP_SOUND_JUMP) != 0 { sound("JUMPS1") }
             if events & UInt32(EP_SOUND_SWAP) != 0 { sound("ITEMCHAN") }
+            let enteredCliff = inStage && state.mapIndex == 3
             render()
+            if enteredCliff && state.mapIndex == 4 {
+                SessionLog.record("MAP003 → MAP004 · 바위 지대 진입 · 체력 \(state.hero.hp)")
+                startMusic()
+            }
             if events & UInt32(EP_BOSS_ARRIVE) != 0 {
                 SessionLog.record("MAP002 → MAPBOSS1 · 보스방 진입")
                 startMusic()
@@ -790,6 +802,7 @@ struct PracticeView: View {
     private func menuLabel(_ item: TitleMenu.Item) -> (String, String) {
         switch item {
         case .open(let group):
+            if group == .three && session.state.hasCliff == 1 { return ("MAP003 · MAP004", "square.grid.2x2.fill") }
             return (group.rawValue, group == .training ? "gamecontroller.fill" : "square.grid.2x2.fill")
         case .play(let point):
             switch point {
@@ -811,6 +824,7 @@ struct PracticeView: View {
             case .disk: return ("첫 디스크 열쇠 획득 후", "key.fill")
             case .terminal: return ("두 번째 디스크 열쇠 획득 후", "key.2.on.ring.fill")
             case .boss1: return ("첫 보스 · 하드디스크", "internaldrive.fill")
+            case .cliff: return ("MAP004 · 바위 지대", "mountain.2.fill")
             case .summit: return ("MAP003 · 동쪽 계단", "stairs")
             case .rainEast: return ("MAP003 · 동쪽 컨베이어", "arrow.right.circle.fill")
             case .rainLower: return ("MAP003 · 두 번째 디스크 열쇠", "key.fill")
@@ -912,6 +926,7 @@ struct PracticeView: View {
         if graphics == nil { return "기본 화면입니다. 홈에서 HD 자료를 연결할 수 있습니다." }
         if !session.ready { return "MAP000 HD 그래픽을 준비하고 있습니다." }
         if session.stage == nil { return "홈에서 HD 자료를 확인하세요." }
+        if session.state.hasCliff == 1 { return "HD 0.9.7  ·  MAP000 ~ MAP004 바위 지대" }
         if session.state.hasSummit == 1 { return "HD 0.9.6  ·  MAP000 ~ MAP003 동쪽 출구" }
         if session.state.hasRainEast == 1 { return "HD 0.9.3  ·  MAP000 ~ MAP003 동쪽 계단" }
         if session.state.hasRainLower == 1 { return "HD 0.9.2  ·  MAP000 ~ MAP003 두 번째 디스크 열쇠" }
@@ -966,6 +981,17 @@ struct PracticeView: View {
         }
         if session.stage?.hd == true {
             let hero = session.state.hero
+            if session.state.mapIndex == 4 {
+                switch session.state.cliffPhase {
+                case 1: return hero.x < 112 ? "→ 첫 가시밭 앞까지 이동하세요" : "A로 가운데 발판에 점프하세요"
+                case 2, 5, 7, 10: return "착지 후 다음 동작을 시작하세요"
+                case 4: return hero.x < 284 ? "→ 발판 오른쪽으로 이동하세요" : "A로 두 번째 가시밭을 건너세요"
+                case 6 where session.state.defeated == 2: return hero.x < 520 ? "→ 바위 턱까지 이동하세요" : "A로 위쪽 바위에 올라가세요"
+                case 12: return "↑ 또는 →를 누른 채 길을 따라 올라가세요"
+                case 9: return hero.x < 772 ? "→ 절벽 끝으로 이동하세요" : "A로 오른쪽 아래 발판에 내려가세요"
+                default: return "X로 공격  ·  느낌표가 나타나면 A로 회피"
+                }
+            }
             if session.state.mapIndex == 3 {
                 switch session.state.rainPhase {
                 case 1: return "→ 오른쪽으로 계단을 내려가세요"
@@ -1407,6 +1433,7 @@ struct PracticeView: View {
     private var resultTitle: String {
         if !session.inStage { return "연습 완료  ·  5 / 5" }
         if session.state.complete < 0 { return "다시 도전해 보세요" }
+        if session.state.mapIndex == 4 { return "MAP004  ·  바위 지대 전투 완료" }
         if session.state.rainPhase == 63 { return "MAP003  ·  동쪽 출구 도착" }
         if session.state.rainPhase == 50 { return "MAP003  ·  동쪽 계단 도착" }
         if session.state.rainPhase == 39 { return "MAP003  ·  디스크 열쇠 2개 획득" }
@@ -1429,6 +1456,7 @@ struct PracticeView: View {
     }
 
     private var retryLabel: String {
+        if session.state.mapIndex == 4 { return "바위 지대 입구부터 재도전" }
         if session.state.hasSummit == 1 && session.state.rainPhase >= 50 { return "동쪽 계단부터 재도전" }
         if session.state.hasRainEast == 1 && session.state.rainPhase >= 39 { return "동쪽 컨베이어부터 재도전" }
         if session.state.hasRainLower == 1 && session.state.rainPhase >= 27 { return "첫 열쇠 획득 후부터 재도전" }
