@@ -438,9 +438,40 @@ struct Game {
         hardware={};
         if(next==14 || next==18 || next==20)cliffWave(next);
     }
-    // The projected path bends back over itself. Interpolate between
-    // sampled stair heights instead of treating the lower path as a wall.
+    // The narrow ledges overlap in projection. Keep their landing points
+    // separate from the walkable path on either side of the climb.
     struct TrailNode {int x,y,height;};
+    static constexpr TrailNode ascent[]={
+        {922,2272,300}, {948,2262,388}, {990,2248,492}, {1036,2243,540},
+        {1036,2200,577}, {1036,2160,577}, {996,2120,577}, {964,2104,600},
+        {900,2060,626}, {860,2050,626}, {800,2056,600}
+    };
+    bool atPillars() const {
+        return view.cliffPhase==13 && trail.node>=1 && trail.node<=4;
+    }
+    unsigned climbPillar(unsigned edge) {
+        auto &h=view.hero;
+        if(!trail.step) {
+            h.walk=0;
+            if(!(edge&EP_JUMP)) {
+                control.frame=(view.tick/3)%(h.heavy?29:61);
+                return 0;
+            }
+            trail.start={h.x,h.y};trail.startHeight=motion.ground;
+        }
+        const auto goal=ascent[trail.node];
+        const int n=++trail.step, duration=36;
+        h.x=trail.start.x+(goal.x-trail.start.x)*n/duration;
+        h.y=trail.start.y+(goal.y-trail.start.y)*n/duration;
+        motion.ground=control.ground=trail.startHeight+(goal.height-trail.startHeight)*n/duration;
+        h.z=n*(duration-n)/6;
+        control.frame=pack->moves[h.heavy].jump[(n-1)*32/duration];
+        if(n==duration) {
+            ++trail.node;trail.step=0;
+            control.frame=0;
+        }
+        return n==1?EP_SOUND_JUMP:0;
+    }
     template<size_t N>
     void followTrail(const TrailNode (&path)[N],unsigned input,int next) {
         auto &h=view.hero;
@@ -518,10 +549,8 @@ struct Game {
         for(int i=0;i<5;++i)if((i!=pistonAt(p) || rideAge) && trail.depth[i])--trail.depth[i];
         unsigned ev=0;
         if(p==13) {
-            static constexpr TrailNode steps[]={{922,2272,300},{948,2262,388},{970,2250,420},
-                {990,2248,492},{1036,2243,540},{1036,2200,577},{1036,2160,577},{996,2120,577},
-                {964,2104,600},{900,2060,626},{860,2050,626},{800,2056,600}};
-            followTrail(steps,input,14);
+            if(atPillars())ev=climbPillar(edge);
+            else followTrail(ascent,input,14);
         } else if(p==19) {
             static constexpr TrailNode bend[]={{406,2056,602},{370,2050,622},{338,2042,602},
                 {313,2025,572},{291,2018,546},{261,1983,626},{268,1960,626},{285,1930,635},
@@ -1372,6 +1401,7 @@ struct Game {
         view.hasRainEast=view.hasRainLower && pack->rainEastMap.w!=0;
         view.hasSummit=view.hasRainEast && pack->rainSummit.w!=0;
         view.hasCliff=view.hasSummit && pack->cliffMap.w!=0;
+        view.pillarJump=atPillars()?(trail.step?2:1):0;
         view.hasSwitches=view.hasCliff && pack->switchMap.w!=0;
         view.mapIndex=layout.cliff?4:layout.rain?3:view.bossPhase?5:layout.third?2:int(layout.second);
         view.pickupTarget=pickupTarget();
@@ -3167,7 +3197,7 @@ struct HDView:PixelCanvas {
         };
         for(auto &e:g.hardware)if(e.y<h.y)foe(e);
         int x=2*(h.x-cx),y=2*(g.heroY()-cy);
-        if((!g.rideAge || phase==12) && !(phase==19 && h.z))shadow(x,y);
+        if((!g.rideAge || phase==12) && !((phase==13 || phase==19) && h.z))shadow(x,y);
         actor(h.heavy,g.heroFrame(),x,y-2*h.z,h.face,h.hurt && (t/3)%2);
         for(auto &e:g.hardware)if(e.y>=h.y)foe(e);
         if(!g.rideAge && (phase==1 || phase==4 || (phase==6 && g.view.defeated==2) || phase==9)) {

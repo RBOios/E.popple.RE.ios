@@ -315,12 +315,41 @@ static void checkSwitches(Game &game,bool heavy,Bytes &buf) {
         assert(!h.z && v.cliffPhase==phase+1);
         draw();
     };
+    auto climb=[&] {
+        for(int i=0;i<160 && !v.pillarJump;++i)game.tick(EP_UP);
+        assert(v.cliffPhase==13 && h.x==922 && h.y==2272 && game.control.ground==300);
+        auto leap=[&](int x,int y,int height,bool hold) {
+            auto from=h;
+            for(unsigned keys:{unsigned(EP_UP),unsigned(EP_RIGHT|EP_TOUCH_RUN),unsigned(EP_LEFT)}) {
+                for(int i=0;i<30;++i)assert(!(game.tick(keys)&EP_SOUND_JUMP));
+                assert(v.pillarJump==1 && !h.z && h.x==from.x && h.y==from.y);
+            }
+            assert(game.tick(EP_JUMP)&EP_SOUND_JUMP);
+            for(int n=1;n<36;++n) {
+                assert(v.pillarJump==2 && h.z>0 && !h.walk);
+                if(n==18){assert(h.z>=50);draw();}
+                unsigned keys=hold?(EP_UP|EP_JUMP|EP_TOUCH_RUN):0;
+                assert(!(game.tick(keys)&EP_SOUND_JUMP));
+            }
+            assert(!h.z && h.x==x && h.y==y && game.control.ground==height);
+            assert(game.floor.heightAt(x,y,game.layout)==height);
+            if(hold)for(int i=0;i<48;++i) {
+                assert(!(game.tick(EP_UP|EP_JUMP|EP_TOUCH_RUN)&EP_SOUND_JUMP));
+                assert(v.pillarJump==1 && !h.z && h.x==x && h.y==y);
+            }
+            draw();
+        };
+        leap(948,2262,388,true);leap(990,2248,492,false);
+        leap(1036,2243,540,true);leap(1036,2200,577,false);
+        assert(!v.pillarJump);
+        drive(13,14,EP_UP);
+    };
     assert(h.heavy==int(heavy) && v.cliffPhase==13 && v.remaining==5);
     for(int i=0;i<18;++i)game.tick(EP_UP);
     auto at=h;
     for(int i=0;i<24;++i)game.tick(0);
     assert(h.x==at.x && h.y==at.y);
-    drive(13,14,EP_UP);drive(14,15,EP_HIT);
+    climb();drive(14,15,EP_HIT);
     jump(15);jump(16);jump(17);
     drive(18,19,EP_HIT);drive(19,20,EP_UP);drive(20,21,EP_HIT);drive(21,22,EP_UP);
     assert(!v.remaining && v.defeated==5);
@@ -357,7 +386,7 @@ static void checkSwitches(Game &game,bool heavy,Bytes &buf) {
     for(int i=0;i<1500 && !v.complete;++i)game.tick(0);
     assert(v.complete==-1 && !h.hp);
     ep_stage_start_switches(&game,heavy,0);
-    drive(13,14,EP_UP);drive(14,15,EP_HIT);jump(15);
+    climb();drive(14,15,EP_HIT);jump(15);
     int hp=h.hp;
     for(int j=0;j<110;++j)game.tick(0);
     assert(v.sinkTicks>110 && game.control.ground<570 && h.hp==hp);

@@ -994,6 +994,8 @@ struct PracticeView: View {
                 case 4: return hero.x < 284 ? "→ 발판 오른쪽으로 이동하세요" : "A로 두 번째 가시밭을 건너세요"
                 case 6 where session.state.defeated == 2: return hero.x < 520 ? "→ 바위 턱까지 이동하세요" : "A로 위쪽 바위에 올라가세요"
                 case 12: return "↑ 또는 →를 누른 채 길을 따라 올라가세요"
+                case 13 where session.state.pillarJump == 1: return "A를 눌러 다음 발판으로 점프하세요"
+                case 13 where session.state.pillarJump == 2: return "A를 떼고 착지를 기다리세요"
                 case 13, 19, 21, 26: return "↑를 누른 채 바위 길을 따라 이동하세요"
                 case 15, 22: return "A로 왼쪽 은색 발판에 뛰어오르세요"
                 case 16, 17, 23...25:

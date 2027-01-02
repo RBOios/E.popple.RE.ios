@@ -44,6 +44,7 @@ typedef struct {
     int hasRainEast; // 39 approach, 40..44 belts, 45 motor, 46..48 guards, 49..50 stairs
     int hasCliff,cliffPhase;
     int hasSwitches,pressedMask,sinkTicks; // MAP004 plate bits: left, top, right
+    int pillarJump; // MAP004: 0 walking, 1 waiting for A, 2 airborne
     int hasSummit; // 50 stairs, 51..52 landing, 53..54 fence, 55 guards, 56..61 steps, 62..63 exit
     int guide; // EP_GUIDE_* for the path above the lift
 } EPStageState;
