@@ -495,7 +495,60 @@ static void checkSwitches(Game &game,bool heavy,Bytes &buf) {
                     drive(75,76,EP_RIGHT|EP_TOUCH_RUN);
                     assert(h.x>=1388 && game.trail.cell && h.hp==std::min(8,hp+2));
                     for(int i=0;i<54;++i)game.tick(0);
-                    assert(v.complete==1 && v.remaining==0);draw();
+                    if(v.hasMachine) {
+                        assert(!v.complete && v.remaining==3 && v.cliffPhase==77);
+                        assert(h.hp==std::min(8,hp+2) && h.heavy==int(heavy));
+                        drive(77,78,0);
+                        for(int i=0;i<24;++i)game.tick(EP_HIT);
+                        assert(v.dialogue==1 && v.encounterLines==7);
+                        while(v.cliffPhase==78) {
+                            draw();
+                            for(int i=0;i<14;++i)game.tick(0);
+                            game.tick(EP_JUMP);
+                        }
+                        assert(v.cliffPhase==79 && v.machineMask==7 && v.bossHP==72);
+                        for(int i=0;i<1800 && !v.complete;++i)game.tick(0);
+                        assert(v.complete==-1 && !h.hp);
+                        ep_stage_start_machine(&game,heavy,1);
+                        assert(v.cliffPhase==79 && h.hp==8 && !v.complete);
+                        assert(game.tick(EP_SWAP)&EP_SOUND_SWAP);
+                        assert(h.heavy!=int(heavy));
+                        ep_stage_start_machine(&game,heavy,1);
+                        // A correctly timed standing jump evades the same
+                        // vertical pulse that damages an idle character.
+                        for(int i=0;i<50;++i)game.tick(0);
+                        assert(v.beamCue==1 && h.hp==8);
+                        game.tick(EP_JUMP);
+                        for(int i=0;i<42;++i)game.tick(0);
+                        assert(!h.z && h.hp==8 && !h.hurt);
+                        ep_stage_start_machine(&game,heavy,1);
+                        int mask=7,beams=0;
+                        for(int i=0;i<3200 && !v.complete;++i) {
+                            unsigned keys=0;
+                            if(v.cliffPhase==79) {
+                                if(h.x<1625)keys=EP_RIGHT|EP_TOUCH_MOVE|EP_TOUCH_RUN;
+                                else if(mask&1)keys=game.control.airborne()?(game.control.age==8?EP_HIT:0):(i%2?EP_JUMP:0);
+                                else if(mask&2)keys=EP_HIT;
+                                else if(h.y<227)keys=EP_DOWN;
+                                else keys=EP_HIT;
+                            }
+                            auto event=game.tick(keys);
+                            if(i%12==0)draw();
+                            if(v.beamCue==2)beams|=game.machine.offset?2:1;
+                            if(mask!=v.machineMask) {
+                                assert((event&EP_STAGE_BREAK) && v.remaining==3-v.defeated);
+                                mask=v.machineMask;
+                                if(mask==4)assert(game.hardware[4].hp>0);
+                                if(!mask)assert(event&EP_BOSS_CLEAR);
+                            }
+                            assert(v.bossHP==game.machine.hp[0]+game.machine.hp[1]+game.machine.hp[2]);
+                        }
+                        assert(v.complete==1 && !v.remaining && !v.bossHP && !mask && beams==3);draw();
+                        std::puts("MAPBOSS3 machine: carry, alarms, KO, retry, swap, both beams, 3 fans and blast OK");
+                    } else {
+                        ep_stage_start_machine(&game,heavy,0);
+                        assert(v.complete==1 && v.remaining==0);draw();
+                    }
                     ep_stage_start_tunnel(&game,heavy,1);
                     assert(v.cliffPhase==72 && !v.complete && v.remaining==3 && h.hp==8);
                     rock(72);

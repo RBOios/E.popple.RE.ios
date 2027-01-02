@@ -232,8 +232,8 @@ struct Bank {
                     images.emplace(part.id,std::move(img));
                     continue;
                 }
-                if(name=="TALK2X" || name=="TALK4MX") {
-                    std::string font=name=="TALK2X"?"dialogue/FNT2X":"dialogue/FNT4MX";
+                if(name=="TALK2X" || name=="TALK4MX" || name=="TALKPWX") {
+                    std::string font=name=="TALK2X"?"dialogue/FNT2X":name=="TALKPWX"?"dialogue/FNTPWX":"dialogue/FNT4MX";
                     images.emplace(part.id,src.image(font+label));
                 } else if(name=="B3ROCK") {
                     require(part.id>=96 && part.id<=127,formatError);
@@ -573,6 +573,29 @@ struct Pack {
     std::array<Image,16> boulder;
     Image heightsMap,spikeFace,spikeSide,crate,peel;
     Image tunnelMap,goArrow,goText;
+    Bank machineTalk;
+    std::array<Image,71> machineParts; // B3BACK 25..95
+    static constexpr Point machineLines[]={{15,27},{29,29},{31,31},{33,33},{59,59},{61,61},{63,70}};
+    void loadMachine(Source &src) {
+        src.remaining+=4*1024*1024;
+        for(auto line:machineLines)machineTalk.add(line.x,line.y);
+        machineTalk.load(src,"TALKPWX");
+        for(int id:{66,67,70,71})darkenBubble(machineTalk.images.at(id));
+        int id=25;
+        for(auto &im:machineParts) {
+            char label[32];
+            std::snprintf(label,sizeof label,"objects/B3BACK/%04d",id++);
+            im=src.image(label);
+            require(im.w<=144 && im.h<=144,formatError);
+            // The HD sheets tint even the idle rotors red. Keep the
+            // saturated color exclusive to the charged animation.
+            if(id-1>=71 && id-1<=76)for(size_t k=0;k<im.pixels.size();k+=4) {
+                auto c=im.pixels.data()+k;
+                int gray=(2*c[0]+c[1]+c[2])/4;
+                c[0]=c[1]=c[2]=uint8_t(gray);
+            }
+        }
+    }
     Bank tunnelRocks;
     Floor tunnelFloor;
     Layout tunnelLayout;
@@ -587,6 +610,7 @@ struct Pack {
         roach.add(19,60);roach.add(282,289);roach.add(312,332);
         roach.add(804,825);roach.add(837,848);roach.add(1132,1179);
         roach.load(src,"ROACHX");
+        if(src.has(src.paths.raw()+"da3/TALKPWX.MFM"))loadMachine(src);
     }
     Bank summitTalk;
     Image summitGate;

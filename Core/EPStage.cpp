@@ -662,7 +662,8 @@ struct Game {
                 e.hp=std::max(0,e.hp-(control.airborne()?3:control.damage+1));
                 e.attack=0;e.stun=18;
                 if(!e.hp) {
-                    ++view.defeated;e.flash=21;ev|=EP_STAGE_BREAK;continue;
+                    if(group!=3)++view.defeated;
+                    e.flash=21;ev|=EP_STAGE_BREAK;continue;
                 }
             }
             if(e.stun) {
@@ -699,13 +700,158 @@ struct Game {
             if(floor.heightAt(nx,ny,layout)!=300)ny=Control::tunnelY(nx);
             e.x=nx;e.y=ny;e.frame=19+(e.age++/2)%42;
         }
-        if(view.defeated==waveEnds[group] && !control.airborne() && !h.punch &&
+        if(group!=3 && view.defeated==waveEnds[group] && !control.airborne() && !h.punch &&
            std::none_of(hardware.begin(),hardware.end(),[](auto &e){return e.flash!=0;})) {
             enterTrailPhase(69+3*group);
             view.rockHP=group<2?4:0;
             ev|=EP_SOUND_PICK;
         }
         return ev;
+    }
+    // MAPBOSS3. All coordinates below are on the 320x200 PC projection.
+    // The three sockets use the wall plane. The two rows of emitters use
+    // the floor plane and share their projected endpoints with hit testing.
+    struct Machine {
+        int hp[3]={24,24,24},flash[3]={},ring[3]={};
+        int age=0,wave=0,port=0,offset=0,zap=-1;
+        bool struck=false;
+        static constexpr Point socket[]={{1680,123},{1654,160},{1694,185}};
+        static constexpr int rear=159,front=239;
+        int beamX(int i,int y) const {
+            return 1294+40*(port+i)+offset*(y-rear)/(front-rear);
+        }
+        bool contact(int x,int y) const {
+            for(int i=0;i<2;++i)if(std::abs(x-beamX(i,std::min(front,y)))<=20)return true;
+            return false;
+        }
+        void aim(const EPStagePlayer &h) {
+            offset=(wave%2)?80:0;
+            port=std::clamp((h.x-1294-offset*(std::min(front,h.y)-rear)/(front-rear)+20)/40,1,7);
+            // Alternate which side of the player the second beam covers.
+            if((wave/2)%2 && port>1)--port;
+            zap=-1;
+            if(wave%3==2) {
+                zap=(wave/3)%3;
+                while(!hp[zap])zap=(zap+1)%3;
+            }
+        }
+        int cue() const {
+            // A standing jump clears the full pulse if timed before firing.
+            if(age>=60 && age<76)return 2;
+            return age>=8 && age<60?1:0;
+        }
+    } machine;
+    void beginMachine(bool retry) {
+        machine=Machine{};
+        auto &h=view.hero;
+        h={retry?1510:1390,208,0,1,h.heavy,0,0,h.hp,0};
+        view.enemies=3;view.defeated=0;view.bossHP=72;
+        view.rockHP=view.dialogue=conversationAge=0;
+        motion.ground=300;
+        enterTrailPhase(retry?79:77);
+        camera={retry?1424:1262,68,0,0};
+    }
+    void machineCamera() {
+        auto &h=view.hero;
+        int target=std::clamp(h.x-94,1248,1424);
+        camera.x+=std::clamp(target-camera.x,-5,5);
+        camera.y+=std::clamp(68-h.z/5-camera.y,-2,2);
+    }
+    unsigned machineTick(unsigned input,unsigned edge) {
+        auto &h=view.hero;
+        auto &m=machine;
+        int p=view.cliffPhase;
+        for(int &f:m.flash)if(f)--f;
+        for(int &n:m.ring)if(n)--n;
+        if(p==80) {
+            int n=++trail.step;
+            if(n==220)view.complete=1;
+            return (n==45 || n==94 || n==143)?EP_STAGE_BREAK:0;
+        }
+        if(p==78) {
+            ++conversationAge;
+            control.frame=(view.tick/3)%(h.heavy?29:61);
+            // Give the two alternating alarm bubbles shorter dwell times.
+            bool alarm=view.dialogue>1 && view.dialogue<view.encounterLines;
+            if(conversationAge>=(alarm?32:104) ||
+               (conversationAge>=12 && (edge&(EP_HIT|EP_JUMP)))) {
+                conversationAge=0;
+                if(view.dialogue<view.encounterLines) {
+                    ++view.dialogue;return EP_STAGE_TALK;
+                }
+                view.dialogue=0;enterTrailPhase(79);
+                return EP_BOSS_ARRIVE;
+            }
+            return 0;
+        }
+        auto deck=terrain(1628);
+        deck.cliffRoute=p;deck.tunnelLeft=1272;
+        if(p==77) {
+            control.step(h,deck,pack->moves[h.heavy],camera,1,0,EP_RIGHT,0);
+            machineCamera();
+            if(h.x<1510)return 0;
+            enterTrailPhase(78);view.dialogue=1;
+            return EP_STAGE_TALK;
+        }
+        unsigned ev=0;
+        if(h.hurt)--h.hurt;
+        if(damageTimer)--damageTimer;
+        if(!damageTimer && (edge&EP_SWAP) && !control.airborne()) {
+            control.interrupt(h);h.heavy^=1;ev|=EP_SOUND_SWAP;
+        }
+        int dx=!!(input&EP_RIGHT)-!!(input&EP_LEFT),dy=!!(input&EP_DOWN)-!!(input&EP_UP);
+        if(!damageTimer || control.airborne()) {
+            if(!h.punch && !control.airborne() && (input&EP_HIT) && dx)h.face=dx;
+            bool running=control.running();
+            ev|=control.step(h,deck,pack->moves[h.heavy],camera,damageTimer?0:dx,damageTimer?0:dy,
+                             damageTimer?0:input,damageTimer?0:edge);
+            if(!running && control.running())++view.runs;
+            if(ev&EP_STAGE_RUN){if(control.longHop)++view.longJumps;else ++view.shortJumps;}
+            motion.ground=control.ground;
+        }
+        machineCamera();
+        if(ev&EP_SOUND_SWING) {
+            m.struck=false;
+            for(auto &e:hardware)e.struck=false;
+        }
+        if(++m.age==1)m.aim(h);
+        if(m.age==60)ev|=EP_BOSS_SLAM;
+        if(m.age>=(view.defeated?148:174)) {
+            m.age=0;m.wave=(m.wave+1)%36;m.zap=-1;
+        }
+        // Air strikes reach the top fan. Ground attacks use the player's
+        // depth, so a held combo cannot sweep through all three targets.
+        int target=control.airborne()?0:h.y>=220?2:1;
+        bool inReach=h.x>=1596 && h.face>0 && (target!=0 || (h.z>=12 && h.y<224));
+        if(control.active && !damageTimer && !m.struck && inReach && m.hp[target]) {
+            int damage=std::min(m.hp[target],target==0?3:control.damage+1);
+            m.hp[target]-=damage;view.bossHP-=damage;
+            m.struck=true;m.flash[target]=10;
+            control.confirm(h);ev|=EP_SOUND_HIT;
+            if(!m.hp[target]) {
+                ev|=EP_STAGE_BREAK;m.ring[target]=42;
+                if(m.zap==target)m.zap=-1;
+                ++view.defeated;
+                if(!view.bossHP) {
+                    h.hurt=0;enterTrailPhase(80);machineCamera();
+                    return ev|EP_BOSS_CLEAR;
+                }
+                if(view.defeated==2) {
+                    for(int i=0;i<5;++i) {
+                        auto &e=hardware[i];
+                        e={std::max(1276,h.x-236-i*12),184+(i*29)%60,4,40*i};
+                        e.face=1;e.frame=282;
+                    }
+                }
+            }
+        }
+        bool arc=m.zap>=0 && h.x>=1582 && m.cue()==2;
+        if(!h.hurt && h.z<20 && (arc || (m.cue()==2 && m.contact(h.x,h.y)))) {
+            h.hurt=78;damageTimer=10;ev|=EP_STAGE_DAMAGE;
+            if(!control.airborne())control.interrupt(h);
+            if(!--h.hp){view.complete=-1;return ev;}
+        }
+        return fightRoaches(3,ev);
     }
     unsigned tunnelTick(unsigned input,unsigned edge) {
         auto &h=view.hero;
@@ -714,7 +860,10 @@ struct Game {
         if(damageTimer)--damageTimer;
         if(trail.rockFlash)--trail.rockFlash;
         if(p==76) {
-            if(++trail.step>=54)view.complete=1;
+            if(++trail.step>=54) {
+                if(view.hasMachine)beginMachine(false);
+                else view.complete=1;
+            }
             return 0;
         }
         int group=std::min(2,(p-66)/3),rock=tunnelRock[group];
@@ -930,6 +1079,7 @@ struct Game {
         return ev;
     }
     void cliffCamera() {
+        if(view.cliffPhase>=77){machineCamera();return;}
         if(view.cliffPhase>=66){tunnelCamera();return;}
         auto &h=view.hero;
         if(view.cliffPhase>=13) {
@@ -1007,6 +1157,7 @@ struct Game {
         }
     }
     unsigned cliffTick(unsigned input,unsigned edge) {
+        if(view.cliffPhase>=77)return machineTick(input,edge);
         if(view.cliffPhase>=66)return tunnelTick(input,edge);
         auto &h=view.hero;
         const int p=view.cliffPhase;
@@ -1806,7 +1957,11 @@ struct Game {
         view.hasTunnel=view.hasEncounter && pack->tunnelMap.w!=0;
         int p=view.cliffPhase;
         view.tunnelReach=p>=66 && p<=72 && (p-66)%3==0 && view.hero.x>=tunnelRock[(p-66)/3]-78;
-        view.encounterLines=int(std::size(hd::Pack::summitLines));
+        view.hasMachine=view.hasTunnel && !pack->machineTalk.frames.empty();
+        view.machineMask=p>=77?int(machine.hp[0]>0)+2*(machine.hp[1]>0)+4*(machine.hp[2]>0):0;
+        view.beamCue=p==79?machine.cue():0;
+        if(view.beamCue==1 && machine.zap>=0)view.beamCue=3;
+        view.encounterLines=p>=77?int(std::size(hd::Pack::machineLines)):int(std::size(hd::Pack::summitLines));
         view.upperFlight=view.cliffPhase>=42 && rideAge>0;
         view.hasCave=view.hasCliff && pack->caveMap.w!=0;
         view.pillarJump=atPillars()?(trail.step?2:1):0;
@@ -3660,12 +3815,122 @@ struct HDView:PixelCanvas {
             for(int i=-8;i<=8;++i)box(x+i,y+3-std::abs(i),2,4,gold);
         }
     }
+    void machinePart(int id,int x,int y) {
+        const auto &im=pack.machineParts.at(id-25);
+        blit(im,x-im.w/2,y-im.h/2);
+    }
+    void drawMachine() {
+        const auto &v=g.view;
+        const auto &m=g.machine;
+        int p=v.cliffPhase,a=m.age;
+        const int pulse=t/3%3;
+        if(p==78 || (p==79 && m.cue()==1))machinePart(45+pulse,2*(1641-cx),2*(89-cy));
+        for(int i=0;i<3;++i) {
+            int x=2*(m.socket[i].x-cx),y=2*(m.socket[i].y-cy);
+            bool red=m.zap==i && m.cue()!=0;
+            if(m.hp[i]) {
+                machinePart((m.flash[i]?74:red?77:71)+pulse,x,y);
+                if(p==79 && (m.hp[i]<24 || v.hero.x>=1570)) {
+                    box(x-20,y+45,40,9,ink);
+                    box(x-18,y+47,(m.hp[i]*3+1)/2,5,red?0xff3866:gold);
+                }
+                if(red && a>=60) {
+                    int last=x;
+                    for(int j=0;j<y+36;++j) {
+                        int u=x-j/5+((j/13+t/3)%2?1:-1)*(j%13-6)*2;
+                        box(std::min(last,u)-2,y-j,std::abs(u-last)+5,2,0x688cee);
+                        box(std::min(last,u),y-j,std::abs(u-last)+2,1,white);
+                        last=u;
+                    }
+                }
+            }
+            if(m.flash[i]) {
+                int r=11-m.flash[i];
+                for(int k=0;k<9;++k)glint(x-21+(k%3-1)*4*r,y+((k*7)%13-6)*r,3+r/2,k%2?gold:white);
+            }
+            if(m.ring[i]) {
+                int n=42-m.ring[i];
+                machinePart(80+(n/2)%16,x-n*4,y+n*(n-25)/3);
+            }
+        }
+        if(p!=79)return;
+        int rise=std::clamp(std::min(a,94-a)/2,0,8);
+        if(!rise)return;
+        for(int i=0;i<2;++i) {
+            int x=2*(m.beamX(i,m.rear)-cx),y=2*(m.rear-cy);
+            int u=2*(m.beamX(i,m.front)-cx),w=2*(m.front-cy);
+            machinePart(24+rise,x,y+16-rise*2);
+            machinePart(32+rise,u,w+26-rise*2);
+            if(m.cue()==1) {
+                // Project the exact firing path onto the floor before discharge.
+                for(int j=8;j<80;j+=8) {
+                    int q=(j+a/2)%80;
+                    machinePart(50+pulse,x+(m.offset?2*q:0),y+2*q);
+                }
+                machinePart(45+pulse,x,y);
+            }
+            if(m.cue()==2) {
+                for(int j=0;j<4;++j) {
+                    int d=20+40*j;
+                    machinePart((m.offset?59:68)+pulse,x+(m.offset?d:0),y+d);
+                }
+                machinePart((m.offset?53:62)+pulse,x,y);
+                machinePart((m.offset?56:65)+pulse,u,w);
+            }
+        }
+    }
+    void machineOverlay() {
+        if(g.view.cliffPhase==78) {
+            auto &bank=pack.machineTalk;
+            auto line=hd::Pack::machineLines[g.view.dialogue-1];
+            auto &parts=bank.frames.at(std::min(line.y,line.x+g.conversationAge));
+            int x=2*(g.view.hero.x-cx)+32;
+            for(auto &part:parts)
+                blit(bank.images.at(part.id),x+2*part.x,274+2*part.y);
+        }
+        if(g.view.cliffPhase!=80)return;
+        // Stagger expanding plumes across the room, then dim the last frame.
+        int age=g.trail.step;
+        for(int i=0;i<W*H;++i) {
+            auto d=pixels+4*i;
+            int red=std::min(44,age);
+            d[0]=uint8_t(std::min(255,d[0]+red));
+            for(int k=1;k<3;++k)d[k]=uint8_t(d[k]*(96-red)/96);
+        }
+        for(int i=0;i<15;++i) {
+            int n=age-16-i*10;
+            if(n<0 || n>=54)continue;
+            int x=555-(i*157)%500,y=88+(i*113)%245-n;
+            int r=std::min(n*4,54-n)+3;
+            for(int k=0;k<10;++k) {
+                int u=x+((k*37+i*11)%17-8)*r/9,w=y+((k*53+i*13)%19-9)*r/10;
+                int size=r*(6+k%4)/10;
+                // Feather each rolling tongue of fire into the previous one.
+                for(int dy=-size;dy<=size;++dy)for(int dx=-size;dx<=size;++dx) {
+                    if(unsigned(u+dx)>=unsigned(W) || unsigned(w+dy)>=unsigned(H))continue;
+                    int noise=((dx*79+dy*41+i*147+k*235+n*7)&63)-32;
+                    int heat=220-210*(dx*dx+dy*dy)/(size*size)+noise;
+                    if(heat<=0)continue;
+                    int alpha=std::min(230,heat*3)*(54-n)/54;
+                    heat=heat*(64-n)/52;
+                    auto d=pixels+4*((w+dy)*W+u+dx);
+                    int rgb[]={std::min(255,heat*3),heat*heat/255+8,heat*heat/640+9};
+                    for(int c=0;c<3;++c)
+                        d[c]=uint8_t((d[c]*(255-alpha)+std::min(255,rgb[c])*alpha)/255);
+                }
+            }
+            for(int k=0;k<8;++k)glint(x+(k%3-1)*3*n,y+((k*13)%9-4)*n,3,gold);
+        }
+        if(age>158)for(int i=0;i<W*H;++i)for(int k=0;k<3;++k)
+            pixels[4*i+k]=uint8_t(pixels[4*i+k]*(244-age)/86);
+    }
     void drawTunnel() {
         box(0,0,W,H,0x0e0911);
         blit(pack.tunnelMap,-2*cx,-2*cy);
         auto &v=g.view;
         auto &h=v.hero;
         int p=v.cliffPhase;
+        if(p>=77)drawMachine();
         bool blocked=p<75 && (p-66)%3==0;
         if(p<75 && (p-66)%3!=2) {
             int rock=Game::tunnelRock[(p-66)/3];
@@ -3702,6 +3967,7 @@ struct HDView:PixelCanvas {
         int u=2*(h.x-cx),w=2*(h.y-cy);
         shadow(u,w);actor(h.heavy,g.heroFrame(),u,w-2*h.z,h.face,h.hurt && (t/3)%2);
         for(auto &e:g.hardware)if(e.y>=h.y)foe(e);
+        if(p>=78)machineOverlay();
     }
     void drawCliff() {
         if(g.view.cliffPhase>=66){drawTunnel();return;}
@@ -4670,6 +4936,13 @@ void ep_stage_start_map3(void *handle,int heavy) {
     if(g.view.hasMap3) {
         g.startTerminal(heavy!=0,true);g.arriveRain();g.sync();
     }
+}
+void ep_stage_start_machine(void *handle,int heavy,int skipDialogue) {
+    if(!handle)return;
+    auto &g=*static_cast<ep::Game*>(handle);
+    if(!g.view.hasMachine)return;
+    ep_stage_start_tunnel(handle,heavy,0);
+    g.beginMachine(skipDialogue!=0);g.sync();
 }
 void ep_stage_start_tunnel(void *handle,int heavy,int inner) {
     if(!handle)return;

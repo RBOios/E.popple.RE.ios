@@ -73,7 +73,10 @@ struct Control {
         const int fx=std::clamp(h.x*256+rx+vx,(t.map.second?16:1142)*256,t.limit*256);
         const int fy=std::clamp(h.y*256+ry+vy,0,(t.map.height-1)*256);
         auto take=[&](int x,int y) {
-            if(t.cliffRoute>=66) {
+            if(t.cliffRoute>=77) {
+                // The machine room opens out into the full width of the deck.
+                if(x/256<t.tunnelLeft || y/256<176 || y/256>247)return false;
+            } else if(t.cliffRoute>=66) {
                 if(x/256<t.tunnelLeft)return false;
                 int line=tunnelY(x/256);
                 y=std::clamp(y+256*(line-tunnelY(h.x)),(line-18)*256,(line+18)*256);

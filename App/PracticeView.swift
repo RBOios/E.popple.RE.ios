@@ -150,6 +150,7 @@ private final class PracticeSession: ObservableObject {
         let folder = hiphop ? "music-hiphop" : "music"
         let track: String
         if inStage && state.bossPhase > 0 { track = "Track05_Boss1.wav" }
+        else if inStage && state.cliffPhase >= 79 { track = "Track12_Boss2.wav" }
         else if inStage && state.mapIndex == 4 { track = "Track07_Stage4.wav" }
         else if inStage && state.mapIndex == 3 { track = "Track06_Stage3.wav" }
         else { track = "Track03_Stage0-1.wav" }
@@ -198,6 +199,7 @@ private final class PracticeSession: ObservableObject {
         if map.hasDiskLift == 1 { points.insert(.disk) }
         if map.hasTerminal == 1 { points.insert(.terminal) }
         if map.hasBoss1 == 1 { points.insert(.boss1) }
+        if map.hasMachine == 1 { points.insert(.machine) }
         if map.hasTunnel == 1 { points.insert(.tunnel) }
         if map.hasEncounter == 1 { points.insert(.encounter) }
         if map.hasHeights == 1 { points.insert(.heights) }
@@ -251,6 +253,10 @@ private final class PracticeSession: ObservableObject {
     func restart() {
         if canRetryUpper {
             if state.mapIndex == 4 {
+                if state.cliffPhase >= 77 {
+                    begin(StartPoint.machine.rawValue, heavy: state.hero.heavy, farBank: state.cliffPhase >= 79)
+                    return
+                }
                 if state.cliffPhase >= 66 {
                     begin(StartPoint.tunnel.rawValue, heavy: state.hero.heavy, farBank: state.cliffPhase >= 72)
                     return
@@ -371,6 +377,7 @@ private final class PracticeSession: ObservableObject {
             case .island: ep_stage_start_island(stage.engine, heavy)
             case .candy: ep_stage_start_trade(stage.engine, heavy)
             case .west: ep_stage_start_west(stage.engine, heavy, farBank ? 1 : 0)
+            case .machine: ep_stage_start_machine(stage.engine, heavy, farBank ? 1 : 0)
             case .tunnel: ep_stage_start_tunnel(stage.engine, heavy, farBank ? 1 : 0)
             case .encounter: ep_stage_start_encounter(stage.engine, heavy, farBank ? 1 : 0)
             case .heights: ep_stage_start_heights(stage.engine, heavy, farBank ? 1 : 0)
@@ -625,7 +632,9 @@ private final class PracticeSession: ObservableObject {
                 sound("SELECT1")
                 if let stage = stage {
                     let current = ep_stage_state(stage.engine)
-                    SessionLog.record(current.cliffPhase == 59
+                    SessionLog.record(current.cliffPhase == 78
+                        ? "MAPBOSS3 · 기계실 경보 · \(current.dialogue)/\(current.encounterLines)"
+                        : current.cliffPhase == 59
                         ? "MAP004 · 동굴 앞 대화 · \(current.dialogue)/\(current.encounterLines)"
                         : "MAP002 · 아이와 대화 · \(current.dialogue)/6")
                 }
@@ -644,7 +653,7 @@ private final class PracticeSession: ObservableObject {
             if events & UInt32(EP_STAGE_UPPER) != 0 {
                 SessionLog.record("MAP001 · 윗단 체크포인트 도착")
             }
-            if events & UInt32(EP_STAGE_BREAK) != 0 { sound(state.bossPhase > 0 ? "B1BREAK" : "ENEMYDIE") }
+            if events & UInt32(EP_STAGE_BREAK) != 0 { sound(state.cliffPhase >= 79 ? "EXPLODE" : state.bossPhase > 0 ? "B1BREAK" : "ENEMYDIE") }
             if events & UInt32(EP_SOUND_PICK) != 0 { sound("PICKGEM") }
             else if events & UInt32(EP_SOUND_HIT) != 0 {
                 if events & UInt32(EP_STAGE_FINISH) != 0 { sound("HITB") }
@@ -656,9 +665,13 @@ private final class PracticeSession: ObservableObject {
             if events & UInt32(EP_STAGE_RUN) != 0 { sound(state.hero.heavy == 0 ? "JUMPR1" : "JUMPR2") }
             else if events & UInt32(EP_SOUND_JUMP) != 0 { sound("JUMPS1") }
             if events & UInt32(EP_SOUND_SWAP) != 0 { sound("ITEMCHAN") }
+            let previousFans = state.machineMask
             let previousCliff = state.cliffPhase
             let enteredCliff = inStage && state.mapIndex == 3
             render()
+            if inStage && previousCliff == 79 && state.machineMask != previousFans {
+                SessionLog.record("기계실 팬 파괴 · \(state.defeated)/3 · 남은 체력 \(state.hero.hp)")
+            }
             if inStage && state.cliffPhase != previousCliff {
                 switch state.cliffPhase {
                 case 66: SessionLog.record("MAP004 → MAPBOSS3 · 동굴 진입 · 체력 \(state.hero.hp)")
@@ -673,17 +686,22 @@ private final class PracticeSession: ObservableObject {
                 startMusic()
             }
             if events & UInt32(EP_BOSS_ARRIVE) != 0 {
-                SessionLog.record("MAP002 → MAPBOSS1 · 보스방 진입")
+                SessionLog.record(state.cliffPhase == 79 ? "MAPBOSS3 · 방어 시스템 가동" : "MAP002 → MAPBOSS1 · 보스방 진입")
                 startMusic()
             }
             if events & UInt32(EP_MAP3_ARRIVE) != 0 {
                 SessionLog.record("MAPBOSS1 → MAP003 · 체력 \(state.hero.hp) · 캐릭터 \(state.hero.heavy == 0 ? "민" : "맥스")")
                 startMusic()
             }
-            if events & UInt32(EP_BOSS_SLAM) != 0 { sound("B1FALL") }
+            if events & UInt32(EP_BOSS_SLAM) != 0 { sound(state.cliffPhase == 79 ? "ELECBG" : "B1FALL") }
             if events & UInt32(EP_BOSS_CLEAR) != 0 {
-                SessionLog.record("MAPBOSS1 · 하드디스크 격파")
-                sound("B1DIE")
+                if state.cliffPhase == 80 {
+                    SessionLog.record("MAPBOSS3 · 기계실 방어 시스템 정지")
+                    music?.stop()
+                } else {
+                    SessionLog.record("MAPBOSS1 · 하드디스크 격파")
+                    sound("B1DIE")
+                }
             }
             if (inStage && state.complete != 0) || (!inStage && game.score == Int32(EP_GOAL)) {
                 logMovement()
@@ -870,6 +888,7 @@ struct PracticeView: View {
             case .disk: return ("첫 디스크 열쇠 획득 후", "key.fill")
             case .terminal: return ("두 번째 디스크 열쇠 획득 후", "key.2.on.ring.fill")
             case .boss1: return ("첫 보스 · 하드디스크", "internaldrive.fill")
+            case .machine: return ("기계실 보스전 · 방어 시스템", "fanblades.fill")
             case .tunnel: return ("MAPBOSS3 · 동굴에서 기계실까지", "mountain.2.fill")
             case .encounter: return ("MAP004 · 동굴 앞 대화와 전투", "bubble.left.and.bubble.right.fill")
             case .heights: return ("MAP004 · 돌기둥과 위층 전투", "arrow.up.forward.square.fill")
@@ -960,7 +979,12 @@ struct PracticeView: View {
             if session.state.keyPhase == 3 || session.state.north == 3 {
                 Image(systemName: "key.fill").foregroundStyle(amber)
             }
-            if session.state.bossPhase > 0 {
+            if session.state.cliffPhase >= 79 {
+                Image(systemName: "fanblades.fill").foregroundStyle(amber)
+                ProgressView(value: Double(session.state.bossHP), total: 72)
+                    .tint(.pink).frame(width: 86)
+                Text("\(session.state.defeated) / 3").monospacedDigit()
+            } else if session.state.bossPhase > 0 {
                 Text("HDD").foregroundStyle(amber)
                 ProgressView(value: Double(session.state.bossHP), total: 120)
                     .tint(session.state.bossHP > 60 ? amber : .pink).frame(width: 86)
@@ -977,6 +1001,7 @@ struct PracticeView: View {
         if graphics == nil { return "기본 화면입니다. 홈에서 HD 자료를 연결할 수 있습니다." }
         if !session.ready { return "MAP000 HD 그래픽을 준비하고 있습니다." }
         if session.stage == nil { return "홈에서 HD 자료를 확인하세요." }
+        if session.state.hasMachine == 1 { return "HD 1.0.4  ·  MAP000 ~ MAPBOSS3 기계실 보스전" }
         if session.state.hasTunnel == 1 { return "HD 1.0.3  ·  MAP000 ~ MAPBOSS3 기계실 입구" }
         if session.state.hasEncounter == 1 { return "HD 1.0.2  ·  MAP000 ~ MAP004 동굴 입구" }
         if session.state.hasHeights == 1 { return "HD 1.0.1  ·  MAP000 ~ MAP004 위층 바위 길" }
@@ -1097,7 +1122,17 @@ struct PracticeView: View {
                 case 67, 70, 73: return "바위가 무너집니다"
                 case 68, 71, 74: return "X로 공격  ·  느낌표가 뜨면 A로 점프해 피하세요"
                 case 75: return hero.x < 1190 ? "→ 기계실로 이동  ·  길 끝에 배터리가 있어요" : "→ 기계실로 들어가세요"
-                case 76: return "기계실에 도착했어요"
+                case 76, 77: return "기계실에 도착했어요"
+                case 78: return "기계실 경보  ·  A 또는 X로 넘기기"
+                case 79:
+                    let fans = session.state.machineMask
+                    if session.state.beamCue == 3 { return "빨간 팬에서 방전  ·  뒤로 물러나거나 A로 점프하세요" }
+                    if session.state.beamCue == 1 { return "빔 예고  ·  점선에서 벗어나거나 A로 점프하세요" }
+                    if hero.x < 1596 { return "→ 오른쪽 벽의 팬 세 개를 부수세요" }
+                    if fans & 1 != 0 { return hero.y >= 224 ? "↑ 위로 이동한 뒤 A로 점프하고 X" : "위쪽 팬  ·  A로 점프한 뒤 X로 공격" }
+                    if fans & 2 != 0 { return hero.y >= 220 ? "↑ 가운데로 이동한 뒤 X" : "가운데 팬  ·  오른쪽을 보고 X로 공격" }
+                    return hero.y < 220 ? "↓ 아래쪽 팬으로 이동한 뒤 X" : "아래쪽 팬  ·  오른쪽을 보고 X로 공격"
+                case 80: return "방어 시스템 정지"
                 case 9: return hero.x < 772 ? "→ 절벽 끝으로 이동하세요" : "A로 오른쪽 아래 발판에 내려가세요"
                 default: return "X로 공격  ·  느낌표가 나타나면 A로 회피"
                 }
@@ -1543,6 +1578,7 @@ struct PracticeView: View {
     private var resultTitle: String {
         if !session.inStage { return "연습 완료  ·  5 / 5" }
         if session.state.complete < 0 { return "다시 도전해 보세요" }
+        if session.state.cliffPhase == 80 { return "MAPBOSS3  ·  기계실 보스 격파" }
         if session.state.cliffPhase == 76 { return "MAPBOSS3  ·  동굴 통과 및 기계실 도착" }
         if session.state.cliffPhase == 65 { return "MAP004  ·  동굴 입구 도착" }
         if session.state.cliffPhase == 57 { return "MAP004  ·  위층 바위 길 도착" }
@@ -1571,6 +1607,8 @@ struct PracticeView: View {
     }
 
     private var retryLabel: String {
+        if session.state.cliffPhase >= 79 { return "기계실 전투부터 재도전" }
+        if session.state.cliffPhase >= 77 { return "기계실 입장부터 재도전" }
         if session.state.cliffPhase >= 72 { return "세 번째 바위부터 재도전" }
         if session.state.cliffPhase >= 66 { return "동굴 안 첫 바위부터 재도전" }
         if session.state.cliffPhase >= 61 { return "동굴 앞 전투부터 재도전" }
