@@ -198,6 +198,7 @@ private final class PracticeSession: ObservableObject {
         if map.hasDiskLift == 1 { points.insert(.disk) }
         if map.hasTerminal == 1 { points.insert(.terminal) }
         if map.hasBoss1 == 1 { points.insert(.boss1) }
+        if map.hasEncounter == 1 { points.insert(.encounter) }
         if map.hasHeights == 1 { points.insert(.heights) }
         if map.hasCave == 1 { points.insert(.cave) }
         if map.hasSwitches == 1 { points.insert(.switches) }
@@ -249,6 +250,10 @@ private final class PracticeSession: ObservableObject {
     func restart() {
         if canRetryUpper {
             if state.mapIndex == 4 {
+                if state.cliffPhase >= 58 {
+                    begin(StartPoint.encounter.rawValue, heavy: state.hero.heavy, farBank: state.cliffPhase >= 61)
+                    return
+                }
                 if state.cliffPhase >= 42 {
                     begin(StartPoint.heights.rawValue, heavy: state.hero.heavy, farBank: state.cliffPhase >= 48)
                     return
@@ -361,6 +366,7 @@ private final class PracticeSession: ObservableObject {
             case .island: ep_stage_start_island(stage.engine, heavy)
             case .candy: ep_stage_start_trade(stage.engine, heavy)
             case .west: ep_stage_start_west(stage.engine, heavy, farBank ? 1 : 0)
+            case .encounter: ep_stage_start_encounter(stage.engine, heavy, farBank ? 1 : 0)
             case .heights: ep_stage_start_heights(stage.engine, heavy, farBank ? 1 : 0)
             case .cave: ep_stage_start_cave(stage.engine, heavy, farBank ? 1 : 0)
             case .switches: ep_stage_start_switches(stage.engine, heavy, farBank ? 1 : 0)
@@ -582,7 +588,9 @@ private final class PracticeSession: ObservableObject {
                 case 29: SessionLog.record("MAP002 · 무너지는 다리 통과")
                 case 21: SessionLog.record("MAP002 · 서쪽 디스크 전투")
                 case 7: SessionLog.record("MAP002 · 디스크 전투")
-                default: SessionLog.record("MAP002 · 두 번째 발판 전투 시작")
+                default:
+                    let summit = stage.map { ep_stage_state($0.engine).cliffPhase == 61 } ?? false
+                    SessionLog.record(summit ? "MAP004 · 동굴 앞 전투 시작" : "MAP002 · 두 번째 발판 전투 시작")
                 }
             }
             if events & UInt32(EP_STAGE_LOOT) != 0 {
@@ -609,7 +617,12 @@ private final class PracticeSession: ObservableObject {
             }
             if events & UInt32(EP_STAGE_TALK) != 0 {
                 sound("SELECT1")
-                SessionLog.record("MAP002 · 아이와 대화 · \(stage.map { ep_stage_state($0.engine).dialogue } ?? 0)/6")
+                if let stage = stage {
+                    let current = ep_stage_state(stage.engine)
+                    SessionLog.record(current.cliffPhase == 59
+                        ? "MAP004 · 동굴 앞 대화 · \(current.dialogue)/\(current.encounterLines)"
+                        : "MAP002 · 아이와 대화 · \(current.dialogue)/6")
+                }
             }
             if events & UInt32(EP_STAGE_SAWS) != 0 {
                 SessionLog.record("MAP002 · 톱날 다리 도착")
@@ -840,6 +853,7 @@ struct PracticeView: View {
             case .disk: return ("첫 디스크 열쇠 획득 후", "key.fill")
             case .terminal: return ("두 번째 디스크 열쇠 획득 후", "key.2.on.ring.fill")
             case .boss1: return ("첫 보스 · 하드디스크", "internaldrive.fill")
+            case .encounter: return ("MAP004 · 동굴 앞 대화와 전투", "bubble.left.and.bubble.right.fill")
             case .heights: return ("MAP004 · 돌기둥과 위층 전투", "arrow.up.forward.square.fill")
             case .cave: return ("MAP004 · 공중전화와 바위 광장", "phone.fill")
             case .switches: return ("MAP004 · 은색 발판과 스위치", "circle.grid.2x2.fill")
@@ -945,6 +959,7 @@ struct PracticeView: View {
         if graphics == nil { return "기본 화면입니다. 홈에서 HD 자료를 연결할 수 있습니다." }
         if !session.ready { return "MAP000 HD 그래픽을 준비하고 있습니다." }
         if session.stage == nil { return "홈에서 HD 자료를 확인하세요." }
+        if session.state.hasEncounter == 1 { return "HD 1.0.2  ·  MAP000 ~ MAP004 동굴 입구" }
         if session.state.hasHeights == 1 { return "HD 1.0.1  ·  MAP000 ~ MAP004 위층 바위 길" }
         if session.state.hasCave == 1 { return "HD 1.0.0  ·  MAP000 ~ MAP004 바위 광장" }
         if session.state.hasSwitches == 1 { return "HD 0.9.8  ·  MAP000 ~ MAP004 스위치 방" }
@@ -1047,6 +1062,14 @@ struct PracticeView: View {
                 case 54, 55: return "A로 다음 돌계단에 올라가세요"
                 case 56: return "→ 바위 길을 따라 이동하세요"
                 case 57: return "위층 바위 길에 도착했어요"
+                case 58: return "→ 검을 든 상대에게 다가가세요"
+                case 59: return "대화 \(session.state.dialogue)/\(session.state.encounterLines)  ·  A 또는 X로 계속"
+                case 60: return "양쪽에서 적이 다가옵니다"
+                case 61: return "X로 공격  ·  가시는 위쪽으로 피하거나 A로 점프"
+                case 62: return "↑ 동굴 아래 발판까지 이동하세요"
+                case 63: return "A로 동굴 앞 단상에 올라가세요"
+                case 64: return "↑ 동굴 문으로 이동하세요"
+                case 65: return "동굴 문이 열립니다"
                 case 9: return hero.x < 772 ? "→ 절벽 끝으로 이동하세요" : "A로 오른쪽 아래 발판에 내려가세요"
                 default: return "X로 공격  ·  느낌표가 나타나면 A로 회피"
                 }
@@ -1492,6 +1515,7 @@ struct PracticeView: View {
     private var resultTitle: String {
         if !session.inStage { return "연습 완료  ·  5 / 5" }
         if session.state.complete < 0 { return "다시 도전해 보세요" }
+        if session.state.cliffPhase == 65 { return "MAP004  ·  동굴 입구 도착" }
         if session.state.cliffPhase == 57 { return "MAP004  ·  위층 바위 길 도착" }
         if session.state.cliffPhase == 41 { return "MAP004  ·  바위 광장 전투 완료" }
         if session.state.cliffPhase == 28 { return "MAP004  ·  파란 스위치 3개 작동 완료" }
@@ -1518,6 +1542,8 @@ struct PracticeView: View {
     }
 
     private var retryLabel: String {
+        if session.state.cliffPhase >= 61 { return "동굴 앞 전투부터 재도전" }
+        if session.state.cliffPhase >= 58 { return "동굴 앞 대화부터 재도전" }
         if session.state.cliffPhase >= 48 { return "위층 입구부터 재도전" }
         if session.state.cliffPhase >= 42 { return "광장 전투 직후부터 재도전" }
         if session.state.cliffPhase >= 34 { return "공중전화부터 재도전" }

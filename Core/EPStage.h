@@ -44,6 +44,7 @@ typedef struct {
     int hasRainEast; // 39 approach, 40..44 belts, 45 motor, 46..48 guards, 49..50 stairs
     int hasCliff,cliffPhase;
     int hasSwitches,pressedMask,sinkTicks; // MAP004 plate bits: left, top, right
+    int hasEncounter,encounterLines; // MAP004 summit conversation and exit
     int hasHeights,upperFlight; // MAP004 eastern steps and upper gallery
     int hasCave,rockHP; // MAP004 eastern crossing, phone and breakable rock
     int pillarJump; // MAP004: 0 walking, 1 waiting for A, 2 airborne
@@ -75,6 +76,7 @@ int ep_stage_attach_hd(void *handle, const char *root, EPStagePNG decode, char *
 enum { EP_HD_W=640, EP_HD_H=400 };
 void ep_stage_reset(void *handle);
 void ep_stage_start_next(void *handle);
+void ep_stage_start_encounter(void *stage,int heavy,int battle);
 void ep_stage_start_heights(void *stage,int heavy,int onGallery);
 void ep_stage_start_cave(void *stage,int heavy,int atPhone);
 void ep_stage_start_switches(void *stage,int heavy,int inRoom);

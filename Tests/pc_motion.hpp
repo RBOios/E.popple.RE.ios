@@ -447,7 +447,47 @@ static void checkSwitches(Game &game,bool heavy,Bytes &buf) {
             drive(53,54,EP_LEFT);leap(54,344,1032,970);leap(55,391,995,987);
             drive(56,57,EP_RIGHT);
             for(int j=0;j<54;++j)game.tick(0);
-            assert(v.complete==1 && v.defeated==6 && h.hp>0 && h.x==548 && h.y==1008);draw();
+            assert(h.hp>0 && h.x==548 && h.y==1008);draw();
+            if(v.hasEncounter) {
+                assert(v.cliffPhase==58 && !v.complete && v.remaining==4 && h.heavy==int(heavy));
+                int before=h.hp;
+                drive(58,59,EP_RIGHT|EP_HIT);
+                for(int i=0;i<100;++i)game.tick(EP_HIT|EP_RIGHT);
+                assert(v.dialogue==1 && v.encounterLines==27 && h.x==584 && h.hp==before);
+                for(int i=1;i<=v.encounterLines;++i) {
+                    assert(v.dialogue==i && v.cliffPhase==59);
+                    for(int j=0;j<36;++j)game.tick(0);
+                    draw();game.tick(i%2?EP_JUMP:EP_HIT);
+                }
+                assert(!v.dialogue && v.cliffPhase==60);
+                drive(60,61,0);
+                assert(h.hp==before && v.remaining==4);
+                drive(61,62,EP_HIT);
+                assert(!v.remaining && h.hp>0);
+                drive(62,63,EP_UP|EP_JUMP);
+                for(int i=0;i<40;++i)game.tick(EP_UP|EP_JUMP);
+                assert(!h.z && v.cliffPhase==63);
+                leap(63,748,916,1042);
+                drive(64,65,EP_UP);
+                for(int i=0;i<50;++i)game.tick(0);
+                assert(v.complete==1 && h.x==760 && h.y==874);draw();
+                ep_stage_start_encounter(&game,heavy,0);
+                assert(!v.complete && !v.dialogue && h.hp==8 && v.cliffPhase==58);
+                drive(58,59,EP_RIGHT);
+                ep_stage_start_encounter(&game,heavy,1);
+                assert(!v.dialogue && h.hp==8 && v.cliffPhase==61 && h.heavy==int(heavy));
+                h.x=638;h.y=1010;
+                assert(game.tick(0)&EP_STAGE_DAMAGE);
+                assert(h.hp==7 && !(game.tick(0)&EP_STAGE_DAMAGE));
+                for(int i=0;i<2400 && !v.complete;++i)game.tick(0);
+                assert(v.complete==-1);
+                ep_stage_start_encounter(&game,heavy,1);
+                assert(!v.complete && h.hp==8 && v.remaining==4 && !h.hurt);
+                std::puts("MAP004 summit: single-player dialogue, guards, spikes, ledge jump, gate and retry OK");
+            } else {
+                ep_stage_start_encounter(&game,heavy,0);
+                assert(v.complete==1 && v.defeated==6 && v.cliffPhase==57);
+            }
             ep_stage_start_heights(&game,heavy,0);
             assert(v.cliffPhase==42 && h.hp==8 && h.x==564 && v.remaining==6 && !v.complete);
             drive(42,43,EP_RIGHT|EP_TOUCH_RUN);game.tick(EP_JUMP);

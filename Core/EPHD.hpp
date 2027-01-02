@@ -152,6 +152,10 @@ struct Source {
             else if(w==960 && h==800)require(sw==1920 && sh==1600,formatError);
             else if(w==1312 && h==960)require(sw==656 && sh==480,formatError);
             else require(w==1792 ? (sw==3584 && sh==3072) : w==768 ? (sw==1536 && sh==2304) : w==1408 ? (sw==2816 && sh==2*h) : w==2048 ? (sw==4096 && sh==1408) : w==640 ? (sw==1280 && sh==1600) : w==3584 ? (sw==7168 && sh==1600) : w==2688 ? (sw==5376 && sh==1600) : w==1920 ? (sw==3840 && sh==1600) : w==1280 ? (sw==2560 && sh==1600) : w==6400 ? (sw==12800 && sh==4800) : (sw==3840 && sh==2546),formatError);
+        } else if(name.rfind("characters/MEGA2X/",0)==0) {
+            // This actor is supplied only at native PC resolution.
+            require(sw>0 && sh>0 && sw<=128 && sh<=128,formatError);
+            w=sw*2;h=sh*2;
         } else if(crop.x) {
             require(sw==1920 && sh==1080 && crop.x<=sw && crop.y<=sh &&
                     crop.x>0 && crop.y>0 && crop.x%12==0 && crop.y%12==0,formatError);
@@ -214,7 +218,7 @@ struct Bank {
         }
         for(auto &entry:frames) {
             // TALK2X frame 115 layers 83 parts, including individual glyphs.
-            entry.second=parse(data,entry.first+offset,name=="TALK2X"?83:48);
+            entry.second=parse(data,entry.first+offset,name=="TALK2X"?83:name=="TALK4MX"?65:48);
             for(auto part:entry.second) {
                 if(images.count(part.id)) continue;
                 char label[16];
@@ -227,8 +231,9 @@ struct Bank {
                     images.emplace(part.id,std::move(img));
                     continue;
                 }
-                if(name=="TALK2X") {
-                    images.emplace(part.id,src.image(std::string("dialogue/FNT2X")+label));
+                if(name=="TALK2X" || name=="TALK4MX") {
+                    std::string font=name=="TALK2X"?"dialogue/FNT2X":"dialogue/FNT4MX";
+                    images.emplace(part.id,src.image(font+label));
                 } else if(name=="BTRANSX" || name=="REGISTX" || name=="DIODX" || name=="CONDENSX" || name=="MOTORX") {
                     require(images.size()<128,formatError);
                     images.emplace(part.id,src.fitted(name+label));
@@ -556,16 +561,37 @@ struct Pack {
     std::array<Image,6> stairs;
     bool extended() const {return moves[0].extra.enabled();}
     bool stageEnemies=false;
-    Bank cast[16];
+    Bank cast[17];
     Image switchMap,piston,raised,warning;
     std::array<Image,3> glow;
     std::array<Image,8> numerals;
     Image caveMap,booth,phoneSign;
     std::array<Image,16> boulder;
     Image heightsMap,spikeFace,spikeSide,crate,peel;
+    Bank summitTalk;
+    Image summitGate;
+    // Single-player script. The intervening frames use the two-player text.
+    static constexpr Point summitLines[]={
+        {0,13},{15,29},{31,42},{59,78},{80,96},{98,117},{119,129},
+        {145,150},{160,171},{173,187},{206,227},{254,273},{275,293},
+        {295,307},{324,336},{338,362},{391,405},{407,418},{435,451},
+        {472,493},{520,541},{543,570},{572,596},{626,634},{636,655},
+        {657,674},{696,716}
+    };
+    void loadEncounter(Source &src) {
+        src.remaining+=4*1024*1024;
+        for(auto line:summitLines)summitTalk.add(line.x,line.y);
+        summitTalk.load(src,"TALK4MX");
+        for(int id:{215,216,220})darkenBubble(summitTalk.images.at(id));
+        auto &mega=cast[16];
+        mega.add(0,97);mega.add(281,374);mega.add(461,559);mega.load(src,"MEGA2X");
+        summitGate=src.image("objects/BACKST4/0059");
+        require(summitGate.w==128 && summitGate.h==128,formatError);
+    }
     void loadCave(Source &src) {
         if(src.has(src.paths.art()+"stage-maps/MAP004-heights.png")) {
             src.remaining+=8*1024*1024;
+            if(src.has(src.paths.raw()+"da3/TALK4MX.MFM"))loadEncounter(src);
             heightsMap=src.image("stage-maps/MAP004-heights",2048,960);
             spikeFace=src.image("objects/BACKST4/0011");
             spikeSide=src.image("objects/BACKST4/0012");
