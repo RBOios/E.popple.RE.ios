@@ -31,7 +31,7 @@ struct Control {
         bool eastOpen=false;
         int upper=0,north=0,crossing=0;
         bool island=false,rainDeck=false,rainStairs=false;
-        int rainRoute=0;
+        int rainRoute=0,cliffRoute=0;
         bool islandPath() const {return crossing==8 || crossing==11 || crossing==14 || crossing==18 || crossing==19;}
         int height(int x,int y) const {
             // The intact bridge covers a diagonal void on FLOOR2.
@@ -62,7 +62,15 @@ struct Control {
                 // The ledges are vertically stacked. Restrict each encounter
                 // to its own walkable strip, including during running jumps.
                 int px=x/256,py=y/256;
-                if(t.limit<=560) {
+                if(t.cliffRoute==14) {
+                    if(px<761 || py<2048 || py>2066 || z!=600)return false;
+                } else if(t.cliffRoute==18) {
+                    if(px<409 || py<2049 || py>2067 || (z!=602 && z!=606))return false;
+                } else if(t.cliffRoute==20) {
+                    if(px<530 || py<1907 || py>1934 || z!=627)return false;
+                } else if(t.cliffRoute==27) {
+                    if(px<106 || py<1546 || py>1655 || z!=747)return false;
+                } else if(t.limit<=560) {
                     if(py<2353 || py>2374 || (z!=532 && z!=535))return false;
                 } else if(t.limit<=808) {
                     if(px<730 || py<2234 || py>2246 || z!=596)return false;

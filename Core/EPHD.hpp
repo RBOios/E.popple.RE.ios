@@ -140,7 +140,8 @@ struct Source {
         auto p=read(paths.art()+name+".png",32*1024*1024);
         auto [sw,sh]=dimensions(p);
         if(w) {
-            if(w==2304 && h==1600)require(sw==4608 && sh==3200,formatError);
+            if(w==2304 && h==1280)require(sw==4608 && sh==2560,formatError);
+            else if(w==2304 && h==1600)require(sw==4608 && sh==3200,formatError);
             else if(w==1280 && h==586)require(sw==3840 && sh==1756,formatError);
             else if(w==1280 && h==800)require(sw==2560 && sh==1600,formatError);
             else if(w==1536 && h==800)require(sw==3072 && sh==1600,formatError);
@@ -553,7 +554,27 @@ struct Pack {
     std::array<Image,6> stairs;
     bool extended() const {return moves[0].extra.enabled();}
     bool stageEnemies=false;
-    Bank cast[15];
+    Bank cast[16];
+    Image switchMap,piston,raised,warning;
+    std::array<Image,3> glow;
+    std::array<Image,8> numerals;
+    void loadSwitches(Source &src) {
+        src.remaining+=15*1024*1024;
+        switchMap=src.image("stage-maps/MAP004-switches",2304,1280);
+        piston=src.image("objects/BACKST4/0013");
+        raised=src.image("objects/BACKST4/0008");
+        warning=src.image("objects/BACKST4/0108");
+        require(piston.w==108 && piston.h==90 && raised.w==64 && raised.h==50,formatError);
+        const char *sides[]={"left","top","right"};
+        for(int i=0;i<3;++i) {
+            glow[i]=src.image(std::string("switch-pressed/MAP004-")+sides[i]);
+            require(glow[i].w==64 && glow[i].h==50,formatError);
+        }
+        for(int i=0;i<8;++i)numerals[i]=src.image("objects/BACKST4/00"+std::to_string(16+i));
+        auto &ghost=cast[15];
+        ghost.add(0,22);ghost.add(39,98);ghost.add(191,214);
+        ghost.load(src,"GCPUX");
+    }
     Image cliffMap,cliffSky;
     std::array<Image,11> cliffDoor;
     Floor cliffFloor;
@@ -565,6 +586,7 @@ struct Pack {
         require(cliffFloor.cols==160 && cliffFloor.rows==300 && cliffFloor.base==300,formatError);
         src.remaining+=18*1024*1024;
         cliffMap=src.image("stage-maps/MAP004-entry",2304,1600);
+        if(src.has(src.paths.art()+"stage-maps/MAP004-switches.png"))loadSwitches(src);
         cliffSky=src.image("backdrops/masters/ST4BACK",1280,586);
         for(int i=0;i<11;++i)cliffDoor[i]=src.image("objects/BACKST4/00"+std::to_string(42+i));
     }

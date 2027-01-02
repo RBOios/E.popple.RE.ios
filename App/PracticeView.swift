@@ -198,6 +198,7 @@ private final class PracticeSession: ObservableObject {
         if map.hasDiskLift == 1 { points.insert(.disk) }
         if map.hasTerminal == 1 { points.insert(.terminal) }
         if map.hasBoss1 == 1 { points.insert(.boss1) }
+        if map.hasSwitches == 1 { points.insert(.switches) }
         if map.hasCliff == 1 { points.insert(.cliff) }
         if map.hasSummit == 1 { points.insert(.summit) }
         if map.hasRainEast == 1 { points.insert(.rainEast) }
@@ -246,7 +247,9 @@ private final class PracticeSession: ObservableObject {
     func restart() {
         if canRetryUpper {
             if state.mapIndex == 4 {
-                begin(StartPoint.cliff.rawValue, heavy: state.hero.heavy)
+                let trail = state.cliffPhase >= 13
+                begin(trail ? StartPoint.switches.rawValue : StartPoint.cliff.rawValue,
+                      heavy: state.hero.heavy, farBank: state.cliffPhase >= 27)
                 return
             }
             if state.mapIndex == 3 {
@@ -348,6 +351,7 @@ private final class PracticeSession: ObservableObject {
             case .island: ep_stage_start_island(stage.engine, heavy)
             case .candy: ep_stage_start_trade(stage.engine, heavy)
             case .west: ep_stage_start_west(stage.engine, heavy, farBank ? 1 : 0)
+            case .switches: ep_stage_start_switches(stage.engine, heavy, farBank ? 1 : 0)
             case .cliff: ep_stage_start_cliff(stage.engine, heavy)
             case .summit: ep_stage_start_summit(stage.engine, heavy)
             case .rainEast: ep_stage_start_rain_east(stage.engine, heavy)
@@ -824,6 +828,7 @@ struct PracticeView: View {
             case .disk: return ("첫 디스크 열쇠 획득 후", "key.fill")
             case .terminal: return ("두 번째 디스크 열쇠 획득 후", "key.2.on.ring.fill")
             case .boss1: return ("첫 보스 · 하드디스크", "internaldrive.fill")
+            case .switches: return ("MAP004 · 은색 발판과 스위치", "circle.grid.2x2.fill")
             case .cliff: return ("MAP004 · 바위 지대", "mountain.2.fill")
             case .summit: return ("MAP003 · 동쪽 계단", "stairs")
             case .rainEast: return ("MAP003 · 동쪽 컨베이어", "arrow.right.circle.fill")
@@ -926,6 +931,7 @@ struct PracticeView: View {
         if graphics == nil { return "기본 화면입니다. 홈에서 HD 자료를 연결할 수 있습니다." }
         if !session.ready { return "MAP000 HD 그래픽을 준비하고 있습니다." }
         if session.stage == nil { return "홈에서 HD 자료를 확인하세요." }
+        if session.state.hasSwitches == 1 { return "HD 0.9.8  ·  MAP000 ~ MAP004 스위치 방" }
         if session.state.hasCliff == 1 { return "HD 0.9.7  ·  MAP000 ~ MAP004 바위 지대" }
         if session.state.hasSummit == 1 { return "HD 0.9.6  ·  MAP000 ~ MAP003 동쪽 출구" }
         if session.state.hasRainEast == 1 { return "HD 0.9.3  ·  MAP000 ~ MAP003 동쪽 계단" }
@@ -988,6 +994,15 @@ struct PracticeView: View {
                 case 4: return hero.x < 284 ? "→ 발판 오른쪽으로 이동하세요" : "A로 두 번째 가시밭을 건너세요"
                 case 6 where session.state.defeated == 2: return hero.x < 520 ? "→ 바위 턱까지 이동하세요" : "A로 위쪽 바위에 올라가세요"
                 case 12: return "↑ 또는 →를 누른 채 길을 따라 올라가세요"
+                case 13, 19, 21, 26: return "↑를 누른 채 바위 길을 따라 이동하세요"
+                case 15, 22: return "A로 왼쪽 은색 발판에 뛰어오르세요"
+                case 16, 17, 23...25:
+                    return session.state.sinkTicks >= 110 ? "발판이 가라앉아요! 지금 A로 점프" : "착지할 때마다 A를 다시 눌러 건너세요"
+                case 27:
+                    let bits = session.state.pressedMask
+                    let target = bits & 1 == 0 ? "왼쪽" : (bits & 2 == 0 ? "위쪽" : "오른쪽")
+                    return "파란 스위치 \(bits.nonzeroBitCount)/3  ·  \(target) 버튼을 밟으세요  ·  X로 유령 밀어내기"
+                case 28: return "파란 스위치 3개 작동 완료"
                 case 9: return hero.x < 772 ? "→ 절벽 끝으로 이동하세요" : "A로 오른쪽 아래 발판에 내려가세요"
                 default: return "X로 공격  ·  느낌표가 나타나면 A로 회피"
                 }
@@ -1433,6 +1448,7 @@ struct PracticeView: View {
     private var resultTitle: String {
         if !session.inStage { return "연습 완료  ·  5 / 5" }
         if session.state.complete < 0 { return "다시 도전해 보세요" }
+        if session.state.cliffPhase == 28 { return "MAP004  ·  파란 스위치 3개 작동 완료" }
         if session.state.mapIndex == 4 { return "MAP004  ·  바위 지대 전투 완료" }
         if session.state.rainPhase == 63 { return "MAP003  ·  동쪽 출구 도착" }
         if session.state.rainPhase == 50 { return "MAP003  ·  동쪽 계단 도착" }
@@ -1456,6 +1472,8 @@ struct PracticeView: View {
     }
 
     private var retryLabel: String {
+        if session.state.cliffPhase >= 27 { return "스위치 방부터 재도전" }
+        if session.state.cliffPhase >= 13 { return "은색 발판 구간부터 재도전" }
         if session.state.mapIndex == 4 { return "바위 지대 입구부터 재도전" }
         if session.state.hasSummit == 1 && session.state.rainPhase >= 50 { return "동쪽 계단부터 재도전" }
         if session.state.hasRainEast == 1 && session.state.rainPhase >= 39 { return "동쪽 컨베이어부터 재도전" }

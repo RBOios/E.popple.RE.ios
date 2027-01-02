@@ -293,6 +293,84 @@ static int inspectPNG(const uint8_t *png,int length,int,int,int,int,int,int,uint
     return length>=24 && png && png[0]==137 && png[1]=='P';
 }
 
+static void checkSwitches(Game &game,bool heavy,Bytes &buf) {
+    auto &v=game.view;
+    auto &h=v.hero;
+    auto draw=[&]{assert(ep_stage_draw(&game,buf.data(),int(buf.size()),0));};
+    auto drive=[&](int phase,int next,unsigned keys) {
+        assert(v.cliffPhase==phase && !v.complete);
+        for(int i=0;i<1200 && v.cliffPhase==phase && !v.complete;++i) {
+            game.tick(keys);
+            if(i%60==0)draw();
+        }
+        assert(v.cliffPhase==next && !v.complete);
+    };
+    auto jump=[&](int phase) {
+        game.tick(0);
+        assert(v.cliffPhase==phase);
+        assert(game.tick(EP_JUMP)&EP_SOUND_JUMP);
+        for(int i=0;i<35;++i)game.tick(EP_JUMP);
+        assert(h.z==0 && v.cliffPhase==phase+1);
+        for(int i=0;i<12;++i)game.tick(EP_JUMP);
+        assert(!h.z && v.cliffPhase==phase+1);
+        draw();
+    };
+    assert(h.heavy==int(heavy) && v.cliffPhase==13 && v.remaining==5);
+    for(int i=0;i<18;++i)game.tick(EP_UP);
+    auto at=h;
+    for(int i=0;i<24;++i)game.tick(0);
+    assert(h.x==at.x && h.y==at.y);
+    drive(13,14,EP_UP);drive(14,15,EP_HIT);
+    jump(15);jump(16);jump(17);
+    drive(18,19,EP_HIT);drive(19,20,EP_UP);drive(20,21,EP_HIT);drive(21,22,EP_UP);
+    assert(!v.remaining && v.defeated==5);
+    jump(22);jump(23);jump(24);jump(25);
+    drive(26,27,EP_UP);
+    assert(!v.pressedMask && h.hp>0);
+    auto visit=[&](int i) {
+        auto goal=Game::plates[i];
+        for(int j=0;j<220 && !(v.pressedMask&(1<<i));++j) {
+            unsigned k=EP_TOUCH_MOVE;
+            if(std::abs(h.x-goal.x)>2)k|=h.x<goal.x?EP_RIGHT:EP_LEFT;
+            if(std::abs(h.y-goal.y)>2)k|=h.y<goal.y?EP_DOWN:EP_UP;
+            game.tick(k);
+        }
+        assert(v.pressedMask&(1<<i));draw();
+    };
+    visit(0);
+    for(int j=0;j<18;++j)game.tick(0);
+    assert(v.pressedMask==1 && !v.complete);
+    visit(1);visit(2);
+    assert(v.pressedMask==7 && v.cliffPhase==28);
+    for(int j=0;j<72;++j)game.tick(0);
+    assert(v.complete==1);draw();
+    ep_stage_start_switches(&game,heavy,1);
+    assert(v.cliffPhase==27 && !v.complete && !v.pressedMask && h.hp==8);
+    for(int j=0;j<300;++j)game.tick(0);
+    assert(h.hp<8 && !v.pressedMask);
+    for(int j=0;j<100 && !game.trail.repelled;++j)game.tick(EP_HIT);
+    assert(game.trail.repelled);draw();
+    ep_stage_start_switches(&game,heavy,1);
+    visit(2);visit(1);visit(0);
+    assert(v.pressedMask==7 && v.cliffPhase==28);
+    ep_stage_start_switches(&game,heavy,1);
+    for(int i=0;i<1500 && !v.complete;++i)game.tick(0);
+    assert(v.complete==-1 && !h.hp);
+    ep_stage_start_switches(&game,heavy,0);
+    drive(13,14,EP_UP);drive(14,15,EP_HIT);jump(15);
+    int hp=h.hp;
+    for(int j=0;j<110;++j)game.tick(0);
+    assert(v.sinkTicks>110 && game.control.ground<570 && h.hp==hp);
+    for(int j=0;j<60;++j)game.tick(0);
+    assert(v.cliffPhase==15 && h.hp==hp-1 && !v.sinkTicks && !v.complete);
+    h.hp=1;jump(15);
+    for(int j=0;j<170;++j)game.tick(0);
+    assert(v.complete==-1);
+    ep_stage_start_switches(&game,heavy,0);
+    assert(!v.complete && h.hp==8 && v.cliffPhase==13 && !v.pressedMask);
+    std::puts("MAP004 five sinking platforms, retry, three switches, ghost, room reset OK");
+}
+
 static void checkCliff(Game &game,bool heavy,Bytes &buf) {
     auto &v=game.view;
     auto &h=v.hero;
@@ -331,8 +409,14 @@ static void checkCliff(Game &game,bool heavy,Bytes &buf) {
     for(int i=0;i<200 && v.cliffPhase==12;++i)game.tick(EP_RIGHT);
     assert(v.cliffPhase==8 && game.control.ground==596);
     fight(3);walk(786);
-    leap(11,300);fight(6);
-    assert(v.complete==1 && !v.remaining);
+    leap(11,300);
+    for(int i=0;i<1600 && v.cliffPhase==11 && !v.complete;++i)game.tick(EP_HIT);
+    if(v.hasSwitches) {
+        checkSwitches(game,heavy,buf);
+    } else {
+        ep_stage_start_switches(&game,heavy,0);
+        assert(v.complete==1 && !v.remaining && v.defeated==6);
+    }
     ep_stage_start_cliff(&game,heavy);
     walk(140);leap(3,532);
     for(int i=0;i<2500 && !v.complete;++i)game.tick(0);

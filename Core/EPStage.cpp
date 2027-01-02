@@ -403,14 +403,191 @@ struct Game {
         h={80,2356,0,1,h.heavy,0,0,h.hp,0};
         view.rainPhase=view.upper=view.north=0;
         view.mapWidth=layout.width;view.mapHeight=layout.height;
+        trail={};view.pressedMask=view.sinkTicks=0;
         view.cliffPhase=1;view.enemies=6;view.defeated=0;
         camera={0,2000,0,80};
         hardware={};damageTimer=rideAge=0;
         control=Control{};motion=MotionState{};
         control.ground=motion.ground=floor.heightAt(h.x,h.y,layout);
     }
+    struct CliffRoute {
+        int node=0,step=0,startHeight=0;
+        Point start{};
+        std::array<int,5> depth{};
+        int ghostX=285,ghostY=1566,ghostTime=0,repelled=0;
+    } trail;
+    static constexpr Point pistons[]={{676,2056},{580,2056},{556,1760},{444,1760},{348,1760}};
+    static constexpr Point plates[]={{176,1606},{211,1565},{248,1606}};
+    void beginTrail(bool inRoom) {
+        auto &h=view.hero;
+        view.cliffPhase=inRoom?27:13;
+        view.enemies=5;view.defeated=inRoom?5:0;
+        view.sinkTicks=view.pressedMask=0;
+        if(inRoom)h={166,1647,0,1,h.heavy,0,0,h.hp,0};
+        else {h.z=h.walk=h.punch=h.hurt=0;h.face=1;}
+        control=Control{};hardware={};trail={};damageTimer=rideAge=0;
+        motion.ground=control.ground=floor.heightAt(h.x,h.y,layout);
+        camera=inRoom?Camera{46,1032,0,0}:Camera{std::clamp(h.x-130,0,832),2184,0,0};
+    }
+    void enterTrailPhase(int next) {
+        view.cliffPhase=next;
+        auto &h=view.hero;
+        h.walk=h.punch=h.z=0;
+        control=Control{};control.ground=motion.ground;
+        trail.node=trail.step=rideAge=view.sinkTicks=damageTimer=0;
+        hardware={};
+        if(next==14 || next==18 || next==20)cliffWave(next);
+    }
+    // The projected path bends back over itself. Interpolate between
+    // sampled stair heights instead of treating the lower path as a wall.
+    struct TrailNode {int x,y,height;};
+    template<size_t N>
+    void followTrail(const TrailNode (&path)[N],unsigned input,int next) {
+        auto &h=view.hero;
+        // A small break in the ridge needs an assisted hop. Once launched
+        // it finishes even if the player releases the directional control.
+        bool hop=view.cliffPhase==19 && trail.node==5;
+        if(!(input&(EP_UP|EP_LEFT|EP_RIGHT)) && !(hop && trail.step)) {
+            control.frame=h.walk=0;return;
+        }
+        if(!trail.step) {
+            trail.start={h.x,h.y};trail.startHeight=motion.ground;
+        }
+        auto end=path[trail.node];
+        int dx=end.x-trail.start.x,dy=end.y-trail.start.y,dz=end.height-trail.startHeight;
+        int length=std::max({1,std::abs(dx),std::abs(dy),std::abs(dy-dz)});
+        int n=trail.step=std::min(length,trail.step+((input&EP_TOUCH_RUN)?3:2));
+        h.x=trail.start.x+dx*n/length;h.y=trail.start.y+dy*n/length;
+        motion.ground=control.ground=trail.startHeight+dz*n/length;
+        if(dx)h.face=sign(dx);
+        bool north=std::abs(dx)<std::abs(dy-dz) && dy<dz;
+        h.walk=1+h.walk%(north?(h.heavy?44:30):30);
+        control.frame=(north?(h.heavy?75:93):(h.heavy?30:62))+h.walk-1;
+        if(hop) {
+            h.z=4*n*(length-n)*33/(length*length);
+            control.frame=pack->moves[h.heavy].jump[(n-1)*32/length];
+        }
+        if(n==length) {
+            trail.step=0;
+            if(++trail.node==int(N))enterTrailPhase(next);
+        }
+    }
+    static int pistonAt(int phase) {
+        return phase==16?0:phase==17?1:phase>=23 && phase<=25?phase-21:-1;
+    }
+    unsigned stepPistons(unsigned edge) {
+        auto &h=view.hero;
+        int p=view.cliffPhase,under=pistonAt(p);
+        unsigned ev=0;
+        if(!rideAge) {
+            if(under>=0) {
+                int elapsed=++view.sinkTicks;
+                trail.depth[under]=std::min(50,elapsed/3);
+                motion.ground=control.ground=floor.heightAt(h.x,h.y,layout)-trail.depth[under];
+                if(elapsed>=165) {
+                    bool lower=p<=17;
+                    h.x=lower?791:654;h.y=lower?2056:1760;
+                    motion.ground=floor.heightAt(h.x,h.y,layout);
+                    enterTrailPhase(lower?15:22);
+                    h.hurt=54;
+                    if(--h.hp==0)view.complete=-1;
+                    return EP_STAGE_DAMAGE;
+                }
+            }
+            if(!(edge&EP_JUMP)) {
+                h.face=-1;control.frame=(view.tick/3)%(h.heavy?29:61);
+                return 0;
+            }
+            rideStart={h.x,h.y};trail.startHeight=motion.ground;
+            h.face=-1;view.sinkTicks=0;ev=EP_SOUND_JUMP;
+        }
+        int target=pistonAt(p+1);
+        Point goal=target>=0?pistons[target]:(p==17?Point{470,2056}:Point{260,1760});
+        int n=++rideAge;
+        h.x=rideStart.x+(goal.x-rideStart.x)*n/36;
+        h.y=rideStart.y+(goal.y-rideStart.y)*n/36;
+        int z=floor.heightAt(goal.x,goal.y,layout);
+        motion.ground=control.ground=trail.startHeight+(z-trail.startHeight)*n/36;
+        h.z=n*(36-n)/6;
+        control.frame=pack->moves[h.heavy].jump[(n-1)*32/36];
+        if(n==36)enterTrailPhase(p+1);
+        return ev;
+    }
+    unsigned trailTick(unsigned input,unsigned edge) {
+        int p=view.cliffPhase;
+        for(int i=0;i<5;++i)if((i!=pistonAt(p) || rideAge) && trail.depth[i])--trail.depth[i];
+        unsigned ev=0;
+        if(p==13) {
+            static constexpr TrailNode steps[]={{922,2272,300},{948,2262,388},{970,2250,420},
+                {990,2248,492},{1036,2243,540},{1036,2200,577},{1036,2160,577},{996,2120,577},
+                {964,2104,600},{900,2060,626},{860,2050,626},{800,2056,600}};
+            followTrail(steps,input,14);
+        } else if(p==19) {
+            static constexpr TrailNode bend[]={{406,2056,602},{370,2050,622},{338,2042,602},
+                {313,2025,572},{291,2018,546},{261,1983,626},{268,1960,626},{285,1930,635},
+                {296,1900,635},{350,1900,627},{440,1900,627},{480,1900,634},{552,1912,627}};
+            followTrail(bend,input,20);
+        } else if(p==21) {
+            static constexpr TrailNode ridge[]={{633,1912,627},{653,1894,627},{654,1850,641},
+                                                {654,1810,651},{654,1760,667}};
+            followTrail(ridge,input,22);
+        } else if(p==26) {
+            static constexpr TrailNode climb[]={{242,1728,668},{206,1700,696},{136,1690,707},
+                                                {95,1663,747},{109,1648,747},{166,1647,747}};
+            followTrail(climb,input,27);
+        } else if(p==28) {
+            if(++trail.step==72)view.complete=1;
+        } else ev=stepPistons(edge);
+        cliffCamera();
+        return ev;
+    }
+    unsigned switchTick() {
+        auto &h=view.hero;
+        unsigned ev=0;
+        if(!control.airborne() && !h.z && !damageTimer)for(int i=0;i<3;++i) {
+            if(!(view.pressedMask&(1<<i)) && std::abs(h.x-plates[i].x)<=15 &&
+               std::abs(h.y-plates[i].y)<=11) {
+                view.pressedMask|=1<<i;ev|=EP_SOUND_PICK;
+                if(view.pressedMask==7) {
+                    enterTrailPhase(28);
+                    return ev;
+                }
+            }
+        }
+        // A translucent pursuer warns before contact. A punch drives it off
+        // long enough to cross the room, without resetting any pressed plates.
+        auto &s=trail;
+        ++s.ghostTime;
+        if(s.repelled) {--s.repelled;return ev;}
+        int dx=h.x-s.ghostX,dy=h.y-s.ghostY;
+        if(control.active && std::abs(dx)<58 && std::abs(dy)<22 && dx*h.face<9) {
+            s.repelled=115;
+            s.ghostX=std::clamp(s.ghostX+h.face*48,110,310);
+            control.confirm(h);return ev|EP_SOUND_HIT;
+        }
+        if(s.ghostTime%2==0) {
+            s.ghostX+=sign(dx);
+            s.ghostY+=sign(dy);
+        }
+        if(s.ghostTime%144==0 && !h.hurt && std::abs(dx)<28 && std::abs(dy)<16 && h.z<18) {
+            damageTimer=9;h.hurt=66;
+            if(!control.airborne())control.interrupt(h);
+            if(--h.hp==0)view.complete=-1;
+            ev|=EP_STAGE_DAMAGE;
+        }
+        return ev;
+    }
     void cliffCamera() {
         auto &h=view.hero;
+        if(view.cliffPhase>=13) {
+            int p=view.cliffPhase;
+            bool west=(p>=14 && p<=18) || (p>=22 && p<=25);
+            int x=p>=27?46:std::clamp(h.x-(west?192:148),0,832);
+            int y=p>=27?1032:std::clamp(heroY()-124-h.z/3,960,2200);
+            camera.x+=std::clamp(x-camera.x,-6,6);
+            camera.y+=std::clamp(y-camera.y,-8,8);
+            return;
+        }
         camera.x+=std::clamp(std::clamp(h.x-130,0,832)-camera.x,-6,6);
         camera.y+=std::clamp(std::clamp(heroY()-124-h.z/2,1600,2200)-camera.y,-12,12);
     }
@@ -420,6 +597,13 @@ struct Game {
     void cliffWave(int phase) {
         view.cliffPhase=phase;
         hardware={};
+        if(phase==14)hardware[0]={763,2056,7,0};
+        if(phase==18) {
+            hardware[0]={416,2056,7,0};hardware[1]={408,2060,7,36};
+        }
+        if(phase==20) {
+            hardware[0]={620,1916,8,0};hardware[1]={651,1921,8,35};
+        }
         if(phase==3)hardware[0]={303,2362,8,0};
         if(phase==6)hardware[0]={536,2360,8,0};
         if(phase==8)hardware[0]={793,2242,10,0};
@@ -457,6 +641,7 @@ struct Game {
         const int p=view.cliffPhase;
         if(h.hurt)--h.hurt;
         if(damageTimer)--damageTimer;
+        if(p>=13 && p!=14 && p!=18 && p!=20 && p!=27)return trailTick(input,edge);
         if(p==2 || p==5 || p==7 || p==10) {cliffFlight();return 0;}
         if(p==12) {
             // Guide the bend around the stump, one step per tick.
@@ -480,7 +665,12 @@ struct Game {
         }
         int dx=!!(input&EP_RIGHT)-!!(input&EP_LEFT),dy=!!(input&EP_DOWN)-!!(input&EP_UP);
         int limit=p==1?151:p<=4?319:p<=6?552:p<=9?803:1016;
+        if(p==14)limit=806;
+        if(p==18)limit=486;
+        if(p==20)limit=652;
+        if(p==27)limit=314;
         auto deck=terrain(limit);
+        deck.cliffRoute=p;
         unsigned ev=0;
         if(!damageTimer || control.airborne()) {
             if((input&EP_HIT) && !h.punch && !control.airborne()) {
@@ -520,10 +710,15 @@ struct Game {
                 if(!h.hp){view.complete=-1;break;}
             }
         }
+        if(p==27)ev|=switchTick();
+        if(!control.airborne() && !h.punch && ((p==14 && view.defeated==1) ||
+           (p==18 && view.defeated==3) || (p==20 && view.defeated==5)))enterTrailPhase(p+1);
         if(p==3 && view.defeated==1)view.cliffPhase=4;
         if(p==8 && view.defeated==3)view.cliffPhase=9;
         if(p==11 && view.defeated==6 && !control.airborne() && !h.punch) {
-            view.complete=1;ev|=EP_SOUND_PICK;
+            if(view.hasSwitches)beginTrail(false);
+            else view.complete=1;
+            ev|=EP_SOUND_PICK;
         }
         cliffCamera();
         return ev;
@@ -1177,6 +1372,7 @@ struct Game {
         view.hasRainEast=view.hasRainLower && pack->rainEastMap.w!=0;
         view.hasSummit=view.hasRainEast && pack->rainSummit.w!=0;
         view.hasCliff=view.hasSummit && pack->cliffMap.w!=0;
+        view.hasSwitches=view.hasCliff && pack->switchMap.w!=0;
         view.mapIndex=layout.cliff?4:layout.rain?3:view.bossPhase?5:layout.third?2:int(layout.second);
         view.pickupTarget=pickupTarget();
         view.guide=upperGuide().hint;
@@ -2881,14 +3077,57 @@ struct HDView:PixelCanvas {
         if(std::abs(p.x-h.x)<40)v=std::min(v,2*(g.heroY()-cy)-124);
         for(int i=-12;i<=12;++i)box(u+i,v-std::abs(i),2,5,gold);
     }
+    void drawSwitches() {
+        int p=g.view.cliffPhase;
+        for(int i=0;i<5;++i) {
+            auto pos=Game::pistons[i];
+            int x=2*(pos.x-cx),y=2*(g.project(pos.x,pos.y)-cy+g.trail.depth[i]);
+            blit(pack.piston,x-54,y-20);
+            if(i==Game::pistonAt(p) && !g.rideAge) {
+                int left=165-g.view.sinkTicks;
+                box(x-43,y+74,86,9,ink);
+                box(x-41,y+76,82*left/165,5,left<55?0xff485b:cyan);
+            }
+        }
+        blit(pack.warning,2*(452-cx),2*(1698-cy));
+        for(int i=0;i<3;++i) {
+            auto pos=Game::plates[i];
+            int x=2*(pos.x-16-cx),y=2*(pos.y-462-cy);
+            bool pressed=g.view.pressedMask&(1<<i);
+            blit(pressed?pack.glow[i]:pack.raised,x,y);
+            if(p==27 && !pressed) {
+                int top=y-26+std::abs(t%40-20)/2;
+                for(int j=-8;j<=8;++j)box(x+32+j,top-std::abs(j),2,4,gold);
+            }
+        }
+        if(p==28) {
+            static constexpr Point ring[]={{148,1110},{212,1091},{276,1110},{300,1142},
+                                            {276,1174},{212,1191},{148,1174},{124,1142}};
+            for(int i=0;i<8 && g.trail.step>=5*i;++i) {
+                auto &im=pack.numerals[i];
+                blit(im,2*(ring[i].x-cx)-im.w/2,2*(ring[i].y-cy),false,t%24<8);
+            }
+        }
+        if(p==27) {
+            auto &s=g.trail;
+            int x=2*(s.ghostX-cx),y=2*(s.ghostY-447-cy)-std::abs(t%48-24)/2;
+            int frame=s.repelled?39+s.ghostTime%60:s.ghostTime%144>=116?191+s.ghostTime%24:s.ghostTime%23;
+            actor(15,frame,x,y,g.view.hero.x>=s.ghostX?1:-1,false);
+            if(!s.repelled && s.ghostTime%144>=116) {
+                disk(x,y-110,11,ink);box(x-2,y-117,5,9,gold);box(x-2,y-106,5,4,gold);
+            }
+        }
+    }
     void drawCliff() {
-        blit(pack.cliffSky,-cx/2,-(cy-1600)/4);
+        blit(pack.cliffSky,-cx/2,-std::max(0,cy-1600)/4);
         // Tint only the sky. The foreground already has the stage palette.
         for(int i=0;i<W*H;++i) {
             auto p=pixels+4*i;
             p[0]=uint8_t(p[0]*2/3+10);p[1]=uint8_t(p[1]*3/5+6);p[2]=uint8_t(p[2]*3/4+15);
         }
+        if(g.view.hasSwitches && cy<1600)blit(pack.switchMap,-2*cx,2*(960-cy));
         blit(pack.cliffMap,-2*cx,2*(1600-cy));
+        if(g.view.hasSwitches && g.view.cliffPhase>=13)drawSwitches();
         const auto &h=g.view.hero;
         int phase=g.view.cliffPhase;
         auto &door=pack.cliffDoor;
@@ -2928,7 +3167,7 @@ struct HDView:PixelCanvas {
         };
         for(auto &e:g.hardware)if(e.y<h.y)foe(e);
         int x=2*(h.x-cx),y=2*(g.heroY()-cy);
-        if(!g.rideAge || phase==12)shadow(x,y);
+        if((!g.rideAge || phase==12) && !(phase==19 && h.z))shadow(x,y);
         actor(h.heavy,g.heroFrame(),x,y-2*h.z,h.face,h.hurt && (t/3)%2);
         for(auto &e:g.hardware)if(e.y>=h.y)foe(e);
         if(!g.rideAge && (phase==1 || phase==4 || (phase==6 && g.view.defeated==2) || phase==9)) {
@@ -3788,6 +4027,12 @@ int ep_stage_attach_hd(void *handle,const char *root,EPStagePNG decode,char *err
                     f.heightAt(444,2363,m)==532 && f.heightAt(620,2320,m)==564 &&
                     f.heightAt(739,2240,m)==596 && f.heightAt(905,2308,m)==300,hd::formatError);
         }
+        if(pack->switchMap.w) {
+            auto &m=pack->cliffLayout;
+            auto &f=pack->cliffFloor;
+            for(auto pt:Game::plates)require(f.heightAt(pt.x,pt.y,m)==747,hd::formatError);
+            for(auto pt:Game::pistons)require(f.heightAt(pt.x,pt.y,m)==(pt.y==2056?605:668),hd::formatError);
+        }
         if(g.layout.cliff)g.swapCliff();
         if(g.layout.rain)g.swapRain();
         if(g.view.bossPhase) {g.swapBoss();g.view.bossPhase=0;}
@@ -3817,6 +4062,15 @@ void ep_stage_start_map3(void *handle,int heavy) {
     if(g.view.hasMap3) {
         g.startTerminal(heavy!=0,true);g.arriveRain();g.sync();
     }
+}
+void ep_stage_start_switches(void *handle,int heavy,int inRoom) {
+    if(!handle)return;
+    auto &g=*static_cast<ep::Game*>(handle);
+    if(!g.view.hasSwitches)return;
+    ep_stage_start_cliff(handle,heavy);
+    auto &h=g.view.hero;
+    h.x=905;h.y=2308;
+    g.beginTrail(inRoom!=0);g.sync();
 }
 void ep_stage_start_cliff(void *handle,int heavy) {
     if(!handle)return;
