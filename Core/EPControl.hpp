@@ -24,6 +24,20 @@ struct Control {
         if(!airborne()) {enter(Action::Idle);frame=0;}
     }
 
+    // Guide horizontal travel along the middle corridor between the
+    // disconnected upper and lower strips of FLOORBS3. Retain lane input.
+    static int tunnelY(int x) {
+        static constexpr Point path[]={{0,260},{146,260},{190,275},{256,275},{305,255},
+            {398,255},{448,272},{530,272},{555,275},{600,275},{645,260},{710,260},
+            {742,249},{773,234},{833,220},{928,220},{981,222},{1050,222},{1120,206},
+            {1172,199},{1240,208}};
+        Point a=path[0];
+        for(auto b:path) {
+            if(b.x>a.x && x<=b.x)return a.y+(x-a.x)*(b.y-a.y)/(b.x-a.x);
+            a=b;
+        }
+        return a.y;
+    }
     struct Terrain {
         const Floor &floor;
         const Layout &map;
@@ -31,9 +45,11 @@ struct Control {
         bool eastOpen=false;
         int upper=0,north=0,crossing=0;
         bool island=false,rainDeck=false,rainStairs=false;
-        int rainRoute=0,cliffRoute=0;
+        int rainRoute=0,cliffRoute=0,tunnelLeft=0;
         bool islandPath() const {return crossing==8 || crossing==11 || crossing==14 || crossing==18 || crossing==19;}
         int height(int x,int y) const {
+            // The eight-pixel shutter opens after the last group.
+            if(cliffRoute==75 && x>=1248 && x<1256 && y>=184 && y<=232)return 300;
             // The intact bridge covers a diagonal void on FLOOR2.
             if(map.third && crossing==28 && x>=1032 && x<1152 && y==1116)return 572;
             if(map.second)return floor.heightAt(x,y,map);
@@ -57,12 +73,21 @@ struct Control {
         const int fx=std::clamp(h.x*256+rx+vx,(t.map.second?16:1142)*256,t.limit*256);
         const int fy=std::clamp(h.y*256+ry+vy,0,(t.map.height-1)*256);
         auto take=[&](int x,int y) {
+            if(t.cliffRoute>=66) {
+                if(x/256<t.tunnelLeft)return false;
+                int line=tunnelY(x/256);
+                y=std::clamp(y+256*(line-tunnelY(h.x)),(line-18)*256,(line+18)*256);
+                while(t.support(x/256,y/256)!=300 && y/256!=line)
+                    y+=y/256<line?256:-256;
+            }
             int z=t.support(x/256,y/256);
             if(t.map.cliff) {
                 // The ledges are vertically stacked. Restrict each encounter
                 // to its own walkable strip, including during running jumps.
                 int px=x/256,py=y/256;
-                if(t.cliffRoute==14) {
+                if(t.cliffRoute>=66) {
+                    if(z!=300)return false;
+                } else if(t.cliffRoute==14) {
                     if(px<761 || py<2048 || py>2066 || z!=600)return false;
                 } else if(t.cliffRoute==18) {
                     if(px<409 || py<2049 || py>2067 || (z!=602 && z!=606))return false;

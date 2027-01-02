@@ -140,7 +140,8 @@ struct Source {
         auto p=read(paths.art()+name+".png",32*1024*1024);
         auto [sw,sh]=dimensions(p);
         if(w) {
-            if(w==2048 && h==960)require(sw==4096 && sh==1920,formatError);
+            if(w==3488 && h==608)require(sw==6976 && sh==1216,formatError);
+            else if(w==2048 && h==960)require(sw==4096 && sh==1920,formatError);
             else if(w==1536 && h==960)require(sw==3072 && sh==1920,formatError);
             else if(w==2304 && h==1280)require(sw==4608 && sh==2560,formatError);
             else if(w==2304 && h==1600)require(sw==4608 && sh==3200,formatError);
@@ -234,7 +235,10 @@ struct Bank {
                 if(name=="TALK2X" || name=="TALK4MX") {
                     std::string font=name=="TALK2X"?"dialogue/FNT2X":"dialogue/FNT4MX";
                     images.emplace(part.id,src.image(font+label));
-                } else if(name=="BTRANSX" || name=="REGISTX" || name=="DIODX" || name=="CONDENSX" || name=="MOTORX") {
+                } else if(name=="B3ROCK") {
+                    require(part.id>=96 && part.id<=127,formatError);
+                    images.emplace(part.id,src.image(std::string("objects/B3BACK")+label));
+                } else if(name=="ROACHX" || name=="BTRANSX" || name=="REGISTX" || name=="DIODX" || name=="CONDENSX" || name=="MOTORX") {
                     require(images.size()<128,formatError);
                     images.emplace(part.id,src.fitted(name+label));
                 } else images.emplace(part.id,src.image("characters/"+name+label,0,0,rects[part.id]));
@@ -561,13 +565,29 @@ struct Pack {
     std::array<Image,6> stairs;
     bool extended() const {return moves[0].extra.enabled();}
     bool stageEnemies=false;
-    Bank cast[17];
+    Bank cast[18];
     Image switchMap,piston,raised,warning;
     std::array<Image,3> glow;
     std::array<Image,8> numerals;
     Image caveMap,booth,phoneSign;
     std::array<Image,16> boulder;
     Image heightsMap,spikeFace,spikeSide,crate,peel;
+    Image tunnelMap,goArrow,goText;
+    Bank tunnelRocks;
+    Floor tunnelFloor;
+    Layout tunnelLayout;
+    void loadTunnel(Source &src) {
+        src.remaining+=12*1024*1024;
+        tunnelMap=src.image("stage-maps/MAPBOSS3",3488,608);
+        tunnelFloor.load(src.read(src.paths.raw()+"da5/FLOORBS3.DAT",58000));
+        require(tunnelFloor.cols==218 && tunnelFloor.rows==38 && tunnelFloor.base==300,formatError);
+        goArrow=src.image("objects/B3BACK/0023");goText=src.image("objects/B3BACK/0024");
+        tunnelRocks.add(0,52);tunnelRocks.load(src,"B3ROCK");
+        auto &roach=cast[17];
+        roach.add(19,60);roach.add(282,289);roach.add(312,332);
+        roach.add(804,825);roach.add(837,848);roach.add(1132,1179);
+        roach.load(src,"ROACHX");
+    }
     Bank summitTalk;
     Image summitGate;
     // Single-player script. The intervening frames use the two-player text.
@@ -579,6 +599,7 @@ struct Pack {
         {657,674},{696,716}
     };
     void loadEncounter(Source &src) {
+        if(src.has(src.paths.raw()+"da3/B3ROCK.MFM"))loadTunnel(src);
         src.remaining+=4*1024*1024;
         for(auto line:summitLines)summitTalk.add(line.x,line.y);
         summitTalk.load(src,"TALK4MX");

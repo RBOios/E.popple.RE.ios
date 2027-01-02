@@ -469,8 +469,47 @@ static void checkSwitches(Game &game,bool heavy,Bytes &buf) {
                 assert(!h.z && v.cliffPhase==63);
                 leap(63,748,916,1042);
                 drive(64,65,EP_UP);
+                int hpAtGate=h.hp;
                 for(int i=0;i<50;++i)game.tick(0);
-                assert(v.complete==1 && h.x==760 && h.y==874);draw();
+                if(v.hasTunnel) {
+                    assert(v.cliffPhase==66 && !v.complete && v.remaining==8 && h.hp==hpAtGate);
+                    assert(h.heavy==int(heavy) && game.floor.cols==218);draw();
+                    auto rock=[&](int p) {
+                        assert(v.rockHP==4 && v.cliffPhase==p);
+                        int x=Game::tunnelRock[(p-66)/3];
+                        for(int i=0;i<400 && h.x<x-41;++i)game.tick(EP_RIGHT|EP_TOUCH_RUN);
+                        assert(v.tunnelReach && h.x==x-41 && !v.complete);
+                        for(int i=0;i<70;++i)game.tick(EP_RIGHT|(i?0:EP_JUMP));
+                        assert(h.x==x-41 && v.rockHP==4 && !h.z);
+                        drive(p,p+1,EP_HIT);
+                        assert(!v.rockHP && !h.z);
+                        for(int i=0;i<50;++i){draw();game.tick(0);}
+                        assert(v.cliffPhase==p+2);
+                    };
+                    for(int p:{66,69,72}) {
+                        rock(p);
+                        drive(p+2,p+3,EP_HIT);
+                        assert(v.defeated==Game::waveEnds[(p-66)/3] && h.hp>0);
+                    }
+                    int hp=h.hp;
+                    drive(75,76,EP_RIGHT|EP_TOUCH_RUN);
+                    assert(h.x>=1388 && game.trail.cell && h.hp==std::min(8,hp+2));
+                    for(int i=0;i<54;++i)game.tick(0);
+                    assert(v.complete==1 && v.remaining==0);draw();
+                    ep_stage_start_tunnel(&game,heavy,1);
+                    assert(v.cliffPhase==72 && !v.complete && v.remaining==3 && h.hp==8);
+                    rock(72);
+                    for(int i=0;i<1800 && !v.complete;++i)game.tick(0);
+                    assert(v.complete==-1 && !h.hp);
+                    ep_stage_start_tunnel(&game,heavy,0);
+                    assert(v.cliffPhase==66 && !v.complete && !game.trail.cell && h.hp==8);
+                    assert(game.tick(EP_SWAP)&EP_SOUND_SWAP);
+                    assert(h.heavy!=int(heavy));draw();
+                    std::puts("MAPBOSS3 tunnel: carry, rock locks, 8 roaches, battery, gate, KO, swap and retry OK");
+                } else {
+                    ep_stage_start_tunnel(&game,heavy,0);
+                    assert(v.complete==1 && h.x==760 && h.y==874);draw();
+                }
                 ep_stage_start_encounter(&game,heavy,0);
                 assert(!v.complete && !v.dialogue && h.hp==8 && v.cliffPhase==58);
                 drive(58,59,EP_RIGHT);

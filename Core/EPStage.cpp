@@ -129,7 +129,7 @@ struct Game {
     struct Hardware {
         int x,y,hp,delay;
         int face=-1,age=0,frame=0,attack=0,stun=0,flash=0,lane=0;
-        bool struck=false;
+        bool struck=false,reachAttack=false;
         GuardMotion guard{};
     };
     std::array<Hardware,5> hardware{};
@@ -394,6 +394,7 @@ struct Game {
     // MAP004 is a sibling of the rain map. Swap through MAP002 so
     // resetting or attaching a different pack always unwinds in order.
     void swapCliff() {
+        if(layout.cliff && view.cliffPhase>=66)swapTunnel();
         std::swap(layout,pack->cliffLayout);
         std::swap(floor,pack->cliffFloor);
     }
@@ -417,7 +418,7 @@ struct Game {
         int rockFlash=0,brokenTicks=0;
         Point peel{};
         int peelTime=0,slip=0;
-        bool struckRock=false;
+        bool struckRock=false,cell=false;
         int ghostX=285,ghostY=1566,ghostTime=0,repelled=0;
     } trail;
     static constexpr Point pistons[]={{676,2056},{580,2056},{556,1760},{444,1760},{348,1760},
@@ -608,6 +609,166 @@ struct Game {
         if(n==d)enterTrailPhase(leap.phase+1);
         return n==1?EP_SOUND_JUMP:0;
     }
+    // MAPBOSS3 starts with three destructible barriers. For each one,
+    // approach, collapse and combat occupy three consecutive phases.
+    static constexpr int tunnelRock[]={222,548,858};
+    static constexpr int waveEnds[]={3,5,8};
+    void swapTunnel() {
+        std::swap(layout,pack->tunnelLayout);
+        std::swap(floor,pack->tunnelFloor);
+    }
+    void beginTunnel(bool inner,bool direct) {
+        auto &h=view.hero;
+        swapTunnel();
+        int x=inner?708:102;
+        h={x,Control::tunnelY(x),0,1,h.heavy,0,0,direct?8:h.hp,0};
+        view.mapWidth=layout.width;view.mapHeight=layout.height;
+        view.enemies=8;view.defeated=inner?5:0;view.rockHP=4;
+        view.dialogue=0;trail={};motion.ground=300;
+        enterTrailPhase(inner?72:66);
+        camera={std::max(0,x-128),std::min(104,h.y-141),0,0};
+    }
+    void tunnelCamera() {
+        auto &h=view.hero;
+        int x=std::clamp(h.x-128,0,1424);
+        int y=std::clamp(h.y-141-h.z/4,16,104);
+        camera.x+=std::clamp(x-camera.x,-6,6);
+        camera.y+=std::clamp(y-camera.y,-4,4);
+    }
+    void tunnelWave(int group) {
+        enterTrailPhase(68+3*group);
+        int rock=tunnelRock[group];
+        auto spawn=[&](int slot,int dx,int delay) {
+            auto &e=hardware[slot];
+            e={rock+dx,Control::tunnelY(rock+dx),5,delay};
+            e.face=dx<0?1:-1;e.frame=282;e.reachAttack=slot==2;
+        };
+        spawn(0,68,0);
+        spawn(1,155,54);
+        if(group!=1)spawn(2,group==0?-86:217,group==0?145:130);
+    }
+    unsigned fightRoaches(int group,unsigned ev) {
+        auto &h=view.hero;
+        for(auto &e:hardware) {
+            if(e.flash)--e.flash;
+            if(!e.hp)continue;
+            if(e.delay){--e.delay;continue;}
+            int dx=h.x-e.x,dy=h.y-e.y;
+            if(control.active && !damageTimer && !e.struck && h.z<38 &&
+               -dx*h.face>=-8 && std::abs(dx)<=(h.heavy || control.airborne()?62:53) &&
+               std::abs(dy)<=19) {
+                e.struck=true;e.flash=8;control.confirm(h);ev|=EP_SOUND_HIT;
+                if(control.chain>=3)ev|=EP_STAGE_HEAVY;
+                e.hp=std::max(0,e.hp-(control.airborne()?3:control.damage+1));
+                e.attack=0;e.stun=18;
+                if(!e.hp) {
+                    ++view.defeated;e.flash=21;ev|=EP_STAGE_BREAK;continue;
+                }
+            }
+            if(e.stun) {
+                e.frame=804+(18-e.stun--);continue;
+            }
+            if(e.attack) {
+                // Wind up facing the original target, then commit to a
+                // single strike. The third roach has a longer reach.
+                int n=e.attack++;
+                bool longArm=e.reachAttack;
+                if(n<=18)e.frame=282+(n-1)%8;
+                else e.frame=longArm?1132+n-19:837+(n-19)/2;
+                int live=longArm?33:28;
+                if(n==live && !h.hurt && dx*e.face>=-6 && dx*e.face<=(longArm?80:43) &&
+                   std::abs(dy)<14 && h.z<22) {
+                    h.hurt=70;damageTimer=9;ev|=EP_STAGE_DAMAGE;
+                    if(!control.airborne())control.interrupt(h);
+                    if(!--h.hp){view.complete=-1;return ev;}
+                }
+                if(n==(longArm?66:42)) {
+                    // Close in after the long strike instead of repeatedly
+                    // attacking from just outside Min's punching distance.
+                    e.attack=0;e.reachAttack=false;
+                }
+                continue;
+            }
+            if(dx)e.face=sign(dx);
+            int range=e.reachAttack?61:30;
+            if(std::abs(dx)<=range && std::abs(dy)<=5) {
+                e.attack=1;e.frame=282;continue;
+            }
+            int nx=e.x+(std::abs(dx)>range?e.face:0);
+            int ny=e.y+sign(dy);
+            if(floor.heightAt(nx,ny,layout)!=300)ny=Control::tunnelY(nx);
+            e.x=nx;e.y=ny;e.frame=19+(e.age++/2)%42;
+        }
+        if(view.defeated==waveEnds[group] && !control.airborne() && !h.punch &&
+           std::none_of(hardware.begin(),hardware.end(),[](auto &e){return e.flash!=0;})) {
+            enterTrailPhase(69+3*group);
+            view.rockHP=group<2?4:0;
+            ev|=EP_SOUND_PICK;
+        }
+        return ev;
+    }
+    unsigned tunnelTick(unsigned input,unsigned edge) {
+        auto &h=view.hero;
+        int p=view.cliffPhase;
+        if(h.hurt)--h.hurt;
+        if(damageTimer)--damageTimer;
+        if(trail.rockFlash)--trail.rockFlash;
+        if(p==76) {
+            if(++trail.step>=54)view.complete=1;
+            return 0;
+        }
+        int group=std::min(2,(p-66)/3),rock=tunnelRock[group];
+        bool barrier=p<75 && (p-66)%3==0;
+        if(p<75 && (p-66)%3==1) {
+            if(++trail.step>=50)tunnelWave(group);
+            return 0;
+        }
+        unsigned ev=0;
+        if(!damageTimer && (edge&EP_SWAP) && !control.airborne()) {
+            control.interrupt(h);h.heavy^=1;ev|=EP_SOUND_SWAP;
+        }
+        auto deck=terrain(p==75?1408:barrier?rock-41:rock+222);
+        deck.cliffRoute=p;
+        deck.tunnelLeft=barrier?(group?tunnelRock[group-1]-94:24):rock-94;
+        int dx=!!(input&EP_RIGHT)-!!(input&EP_LEFT),dy=!!(input&EP_DOWN)-!!(input&EP_UP);
+        if((input&EP_HIT) && !h.punch && !control.airborne()) {
+            if(barrier)h.face=1;
+            int near=66;
+            for(auto &e:hardware)if(e.hp && !e.delay && h.x!=e.x && std::abs(h.x-e.x)<near) {
+                near=std::abs(h.x-e.x);h.face=sign(e.x-h.x);
+            }
+        }
+        if(!damageTimer || control.airborne()) {
+            bool running=control.running();
+            ev|=control.step(h,deck,pack->moves[h.heavy],camera,damageTimer?0:dx,damageTimer?0:dy,
+                             damageTimer?0:input,damageTimer?0:edge);
+            if(!running && control.running())++view.runs;
+            if(ev&EP_STAGE_RUN){if(control.longHop)++view.longJumps;else ++view.shortJumps;}
+            motion.ground=control.ground;
+        }
+        if(ev&EP_SOUND_SWING) {
+            trail.struckRock=false;
+            for(auto &e:hardware)e.struck=false;
+        }
+        if(barrier) {
+            if(control.active && !trail.struckRock && h.face>0 && h.x>=rock-78 && h.z<55) {
+                trail.struckRock=true;trail.rockFlash=9;
+                control.confirm(h);ev|=EP_SOUND_HIT;
+                if(!--view.rockHP) {
+                    enterTrailPhase(p+1);ev|=EP_STAGE_BREAK;
+                }
+            }
+        } else if(p==75) {
+            if(!trail.cell && !control.airborne() && std::abs(h.x-1212)<19 && std::abs(h.y-210)<16) {
+                trail.cell=true;h.hp=std::min(8,h.hp+2);ev|=EP_SOUND_PICK;
+            }
+            if(h.x>=1388 && !control.airborne() && !h.punch) {
+                enterTrailPhase(76);ev|=EP_SOUND_PICK;
+            }
+        } else ev=fightRoaches(group,ev);
+        tunnelCamera();
+        return ev;
+    }
     void beginEncounter(bool battle,bool direct) {
         auto &h=view.hero;
         if(direct) {
@@ -652,7 +813,10 @@ struct Game {
             static constexpr TrailNode gate[]={{760,890,1042},{760,874,1042}};
             followTrail(gate,input&(EP_UP|EP_TOUCH_RUN),65);
             if(view.cliffPhase==65)return EP_SOUND_PICK;
-        } else if(p==65 && ++trail.step>=50)view.complete=1;
+        } else if(p==65 && ++trail.step>=50) {
+            if(view.hasTunnel)beginTunnel(false,false);
+            else view.complete=1;
+        }
         return 0;
     }
     unsigned heightsTick(unsigned input,unsigned edge) {
@@ -766,6 +930,7 @@ struct Game {
         return ev;
     }
     void cliffCamera() {
+        if(view.cliffPhase>=66){tunnelCamera();return;}
         auto &h=view.hero;
         if(view.cliffPhase>=13) {
             int p=view.cliffPhase;
@@ -842,6 +1007,7 @@ struct Game {
         }
     }
     unsigned cliffTick(unsigned input,unsigned edge) {
+        if(view.cliffPhase>=66)return tunnelTick(input,edge);
         auto &h=view.hero;
         const int p=view.cliffPhase;
         if(h.hurt)--h.hurt;
@@ -1637,6 +1803,9 @@ struct Game {
         view.hasCliff=view.hasSummit && pack->cliffMap.w!=0;
         view.hasHeights=view.hasCliff && pack->heightsMap.w!=0;
         view.hasEncounter=view.hasHeights && pack->summitGate.w!=0;
+        view.hasTunnel=view.hasEncounter && pack->tunnelMap.w!=0;
+        int p=view.cliffPhase;
+        view.tunnelReach=p>=66 && p<=72 && (p-66)%3==0 && view.hero.x>=tunnelRock[(p-66)/3]-78;
         view.encounterLines=int(std::size(hd::Pack::summitLines));
         view.upperFlight=view.cliffPhase>=42 && rideAge>0;
         view.hasCave=view.hasCliff && pack->caveMap.w!=0;
@@ -3491,7 +3660,51 @@ struct HDView:PixelCanvas {
             for(int i=-8;i<=8;++i)box(x+i,y+3-std::abs(i),2,4,gold);
         }
     }
+    void drawTunnel() {
+        box(0,0,W,H,0x0e0911);
+        blit(pack.tunnelMap,-2*cx,-2*cy);
+        auto &v=g.view;
+        auto &h=v.hero;
+        int p=v.cliffPhase;
+        bool blocked=p<75 && (p-66)%3==0;
+        if(p<75 && (p-66)%3!=2) {
+            int rock=Game::tunnelRock[(p-66)/3];
+            int u=2*(rock-cx),w=2*(Control::tunnelY(rock)+8-cy);
+            int frame=blocked?2*(4-v.rockHP)+(g.trail.rockFlash>3):8+std::min(44,g.trail.step);
+            for(auto part:pack.tunnelRocks.frames.at(frame))
+                blit(pack.tunnelRocks.images.at(part.id),u+2*part.x,w+2*part.y);
+            if(blocked) {
+                box(u-43,w-164,86,13,ink);
+                for(int j=0;j<v.rockHP;++j)box(u-39+j*20,w-161,18,7,gold);
+                if(g.trail.rockFlash)glint(u-61,w-57,2*g.trail.rockFlash,white);
+            }
+        }
+        if(p==75 && !g.trail.cell) {
+            auto &cell=pack.items.images.at(10+t/4%14);
+            int u=2*(1212-cx),w=2*(210-cy);
+            shadow(u,w);blit(cell,u-cell.w/2,w-cell.h-5-std::abs(t%36-18)/2);
+        }
+        if((blocked && !v.tunnelReach) || (p==75 && h.x<1320)) {
+            int u=W-109+std::abs(t%32-16);
+            blit(pack.goArrow,u,190);blit(pack.goText,u-21,196);
+        }
+        auto foe=[&](const Game::Hardware &e) {
+            if(e.delay || (!e.hp && !e.flash))return;
+            int x=2*(e.x-cx),y=2*(e.y-cy);
+            shadow(x,y);
+            actor(17,e.hp?e.frame:333-e.flash,x,y,e.face,e.hp && e.flash>3);
+            if(e.attack && e.attack<=18) {
+                disk(x,y-101,11,ink);box(x-2,y-108,5,9,gold);box(x-2,y-97,5,4,gold);
+            }
+            if(!e.hp && e.flash>=13)glint(x-e.face*(22-e.flash)*3,y-42,2+e.flash/2,gold);
+        };
+        for(auto &e:g.hardware)if(e.y<h.y)foe(e);
+        int u=2*(h.x-cx),w=2*(h.y-cy);
+        shadow(u,w);actor(h.heavy,g.heroFrame(),u,w-2*h.z,h.face,h.hurt && (t/3)%2);
+        for(auto &e:g.hardware)if(e.y>=h.y)foe(e);
+    }
     void drawCliff() {
+        if(g.view.cliffPhase>=66){drawTunnel();return;}
         blit(pack.cliffSky,-cx/2,-std::max(0,cy-1600)/4);
         // Tint only the sky. The foreground already has the stage palette.
         for(int i=0;i<W*H;++i) {
@@ -4410,6 +4623,12 @@ int ep_stage_attach_hd(void *handle,const char *root,EPStagePNG decode,char *err
                     f.heightAt(444,2363,m)==532 && f.heightAt(620,2320,m)==564 &&
                     f.heightAt(739,2240,m)==596 && f.heightAt(905,2308,m)==300,hd::formatError);
         }
+        if(pack->tunnelMap.w) {
+            auto &m=pack->tunnelLayout;
+            m.second=m.cliff=true;m.width=1744;m.height=304;m.slopes=first.slopes;
+            for(int x=16;x<=1408;++x)if(x<1248 || x>=1256)
+                require(pack->tunnelFloor.heightAt(x,Control::tunnelY(x),m)==300,hd::formatError);
+        }
         if(pack->switchMap.w) {
             auto &m=pack->cliffLayout;
             auto &f=pack->cliffFloor;
@@ -4451,6 +4670,13 @@ void ep_stage_start_map3(void *handle,int heavy) {
     if(g.view.hasMap3) {
         g.startTerminal(heavy!=0,true);g.arriveRain();g.sync();
     }
+}
+void ep_stage_start_tunnel(void *handle,int heavy,int inner) {
+    if(!handle)return;
+    auto &g=*static_cast<ep::Game*>(handle);
+    if(!g.view.hasTunnel)return;
+    ep_stage_start_cliff(handle,heavy);
+    g.beginTunnel(inner!=0,true);g.sync();
 }
 void ep_stage_start_encounter(void *handle,int heavy,int battle) {
     if(!handle)return;
