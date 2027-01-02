@@ -372,7 +372,68 @@ static void checkSwitches(Game &game,bool heavy,Bytes &buf) {
     visit(1);visit(2);
     assert(v.pressedMask==7 && v.cliffPhase==28);
     for(int j=0;j<72;++j)game.tick(0);
-    assert(v.complete==1);draw();
+    if(v.hasCave) {
+        assert(v.cliffPhase==29 && !v.complete && v.pressedMask==7 && v.remaining==4);
+        auto pass=[&] {
+            drive(33,34,EP_UP);
+            assert(h.x==524 && h.y==1562 && game.control.ground==764);
+            for(int i=0;i<90;++i)game.tick(EP_UP|EP_TOUCH_RUN);
+            assert(v.cliffPhase==34 && !h.z && h.y==1562);
+            jump(34);drive(35,36,EP_UP);
+            assert(h.x==532 && h.y==1304 && game.control.ground==785);
+            for(int i=0;i<45;++i)game.tick(EP_UP);
+            assert(v.cliffPhase==36 && h.y==1304);
+            jump(36);assert(h.x==506 && h.y==1218 && game.control.ground==810);
+            assert(v.rockHP==4);
+            for(int i=0;i<50;++i)game.tick(EP_RIGHT|EP_TOUCH_MOVE);
+            assert(h.x<=522 && v.rockHP==4 && v.cliffPhase==37);
+            int hits=0;
+            for(int i=0;i<360 && v.cliffPhase==37;++i) {
+                if(game.tick(EP_HIT)&EP_SOUND_HIT)++hits;
+                assert(v.rockHP==4-hits);
+                if(!(i%10))draw();
+            }
+            assert(v.cliffPhase==38 && hits==4);
+            for(int i=0;i<46;++i)game.tick(0);
+            draw();
+            int hp=h.hp;drive(38,39,EP_RIGHT|EP_TOUCH_MOVE);
+            assert(h.hp==std::min(8,hp+2) && !v.rockHP);
+            jump(39);
+            for(auto &e:game.hardware)if(e.hp) {
+                int y=game.project(e.x,e.y);
+                assert(y==e.y+game.floor.base-game.floor.heightAt(e.x,e.y,game.layout));
+                assert(y>v.cameraY && y<v.cameraY+200);
+            }
+        };
+        drive(29,30,EP_RIGHT);
+        assert(h.x==325 && !h.z);
+        int beforeFall=h.hp;assert(beforeFall>1);jump(30);
+        for(int i=0;i<160;++i)game.tick(0);
+        assert(h.hp==beforeFall-1 && v.cliffPhase==30 && h.x==325 && !v.sinkTicks);
+        jump(30);jump(31);jump(32);pass();
+        drive(40,41,EP_HIT);assert(v.defeated==4 && !v.remaining);
+        for(int j=0;j<54;++j)game.tick(0);
+        assert(v.complete==1);draw();
+        ep_stage_start_cave(&game,heavy,0);
+        assert(v.cliffPhase==29 && h.hp==8 && h.heavy==int(heavy) && v.pressedMask==7);
+        drive(29,30,EP_RIGHT);
+        jump(30);jump(31);
+        h.hp=1;
+        for(int i=0;i<170;++i)game.tick(0);
+        assert(v.complete==-1 && !h.hp);
+        ep_stage_start_cave(&game,heavy,1);
+        assert(v.cliffPhase==34 && h.x==524 && h.y==1562 && !v.complete && v.rockHP==4);
+        assert(v.pressedMask==7 && h.hp==8 && h.heavy==int(heavy));
+        jump(34);drive(35,36,EP_UP);jump(36);drive(37,38,EP_HIT);
+        drive(38,39,EP_RIGHT|EP_TOUCH_MOVE);jump(39);
+        for(int i=0;i<2700 && !v.complete;++i)game.tick(0);
+        assert(v.complete==-1 && !h.hp);
+        std::puts("MAP004 eastern jumps, sinking, phone, rock, battery, guard projection, KO and retry OK");
+    } else {
+        assert(v.complete==1);draw();
+        ep_stage_start_cave(&game,heavy,0);
+        assert(v.complete==1 && v.cliffPhase==28);
+    }
     ep_stage_start_switches(&game,heavy,1);
     assert(v.cliffPhase==27 && !v.complete && !v.pressedMask && h.hp==8);
     for(int j=0;j<300;++j)game.tick(0);

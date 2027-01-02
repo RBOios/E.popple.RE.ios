@@ -140,7 +140,8 @@ struct Source {
         auto p=read(paths.art()+name+".png",32*1024*1024);
         auto [sw,sh]=dimensions(p);
         if(w) {
-            if(w==2304 && h==1280)require(sw==4608 && sh==2560,formatError);
+            if(w==1536 && h==960)require(sw==3072 && sh==1920,formatError);
+            else if(w==2304 && h==1280)require(sw==4608 && sh==2560,formatError);
             else if(w==2304 && h==1600)require(sw==4608 && sh==3200,formatError);
             else if(w==1280 && h==586)require(sw==3840 && sh==1756,formatError);
             else if(w==1280 && h==800)require(sw==2560 && sh==1600,formatError);
@@ -558,7 +559,21 @@ struct Pack {
     Image switchMap,piston,raised,warning;
     std::array<Image,3> glow;
     std::array<Image,8> numerals;
+    Image caveMap,booth,phoneSign;
+    std::array<Image,16> boulder;
+    void loadCave(Source &src) {
+        src.remaining+=7*1024*1024;
+        caveMap=src.image("stage-maps/MAP004-cave",1536,960);
+        booth=src.image("objects/BACKST4/0014");
+        phoneSign=src.image("objects/BACKST4/0015");
+        require(booth.w==106 && booth.h==128 && phoneSign.w==124 && phoneSign.h==56,formatError);
+        for(int i=0;i<16;++i) {
+            boulder[i]=src.image("objects/BACKST4/00"+std::to_string(61+i));
+            require(boulder[i].w<=72 && boulder[i].h<=64,formatError);
+        }
+    }
     void loadSwitches(Source &src) {
+        if(src.has(src.paths.art()+"stage-maps/MAP004-cave.png"))loadCave(src);
         src.remaining+=15*1024*1024;
         switchMap=src.image("stage-maps/MAP004-switches",2304,1280);
         piston=src.image("objects/BACKST4/0013");
