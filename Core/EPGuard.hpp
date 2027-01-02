@@ -39,6 +39,12 @@ struct GuardMotion {
     // climbing a wall. Keep fractions on the axis that was not blocked.
     void move(int &x,int &y,int vx,int vy,const Floor &floor,const Layout &map) {
         auto can=[&](int nx,int ny) {
+            if(map.cliff && y<1200 && floor.heightAt(x,y,map)==927) {
+                // Keep opponents on their own side of the tall silver column.
+                bool east=x>550;
+                return nx>=(east?598:362) && nx<=(east?734:518) &&
+                       ny>=(east?1094:1104) && ny<=1135 && floor.heightAt(nx,ny,map)==927;
+            }
             if(map.rain && x>=2160 && y<888)
                 return nx>=2160 && nx<=2239 && ny>=869 && ny<=884 &&
                        floor.heightAt(nx,ny,map)==572;

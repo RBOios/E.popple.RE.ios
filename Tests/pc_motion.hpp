@@ -412,8 +412,62 @@ static void checkSwitches(Game &game,bool heavy,Bytes &buf) {
         assert(h.hp==beforeFall-1 && v.cliffPhase==30 && h.x==325 && !v.sinkTicks);
         jump(30);jump(31);jump(32);pass();
         drive(40,41,EP_HIT);assert(v.defeated==4 && !v.remaining);
+        int carry=h.hp;
         for(int j=0;j<54;++j)game.tick(0);
-        assert(v.complete==1);draw();
+        if(v.hasHeights) {
+            assert(!v.complete && h.hp==carry && v.cliffPhase==42 && v.remaining==6);
+            auto leap=[&](int phase,int x,int y,int ground) {
+                assert(v.cliffPhase==phase && !h.z && !v.upperFlight);
+                const auto from=h;
+                for(int i=0;i<42;++i)game.tick(EP_UP|EP_RIGHT|EP_TOUCH_RUN);
+                assert(h.x==from.x && h.y==from.y && !h.z);
+                assert(game.tick(EP_JUMP)&EP_SOUND_JUMP);
+                for(int i=0;i<50 && v.cliffPhase==phase;++i) {
+                    assert(v.upperFlight && h.z>0 && !h.walk);
+                    if(i%11==0)draw();
+                    assert(!(game.tick(heavy?EP_JUMP:0)&EP_SOUND_JUMP));
+                }
+                assert(v.cliffPhase==phase+1 && !v.upperFlight && !h.z);
+                assert(h.x==x && h.y==y && game.control.ground==ground);
+                if(heavy && phase!=51)for(int i=0;i<14;++i) {
+                    assert(!(game.tick(EP_JUMP)&EP_SOUND_JUMP));
+                    assert(v.cliffPhase==phase+1 && !h.z);
+                }
+                draw();
+            };
+            drive(42,43,EP_RIGHT);
+            leap(43,853,1180,785);drive(44,45,EP_UP);
+            leap(45,895,1056,828);leap(46,881,1012,869);leap(47,812,1028,927);
+            assert(h.hp==carry && h.heavy==int(heavy));
+            drive(48,49,EP_LEFT);
+            for(const auto &e:game.hardware)if(e.hp)assert(game.project(e.x,e.y)==e.y-627);
+            drive(49,50,EP_HIT);assert(v.remaining==3 && !game.trail.peelTime);
+            drive(50,51,EP_LEFT);leap(51,477,1126,927);
+            drive(52,53,EP_HIT);assert(!v.remaining && !game.trail.peelTime);
+            drive(53,54,EP_LEFT);leap(54,344,1032,970);leap(55,391,995,987);
+            drive(56,57,EP_RIGHT);
+            for(int j=0;j<54;++j)game.tick(0);
+            assert(v.complete==1 && v.defeated==6 && h.hp>0 && h.x==548 && h.y==1008);draw();
+            ep_stage_start_heights(&game,heavy,0);
+            assert(v.cliffPhase==42 && h.hp==8 && h.x==564 && v.remaining==6 && !v.complete);
+            drive(42,43,EP_RIGHT|EP_TOUCH_RUN);game.tick(EP_JUMP);
+            assert(v.upperFlight);
+            ep_stage_start_heights(&game,heavy,1);
+            assert(v.cliffPhase==48 && h.x==812 && h.y==1028 && h.hp==8 && !v.upperFlight);
+            drive(48,49,EP_LEFT);
+            game.trail.peel={h.x,h.y};game.trail.peelTime=60;
+            game.tick(0);
+            assert(game.trail.slip && !game.trail.peelTime);
+            for(int i=0;i<2600 && !v.complete;++i)game.tick(0);
+            assert(v.complete==-1 && !h.hp);
+            ep_stage_start_heights(&game,heavy,1);
+            assert(!v.complete && !game.trail.slip && !game.trail.peelTime && v.remaining==6);
+            std::puts("MAP004 upper gallery: 7 deliberate jumps, guard waves, peel, carry, KO and checkpoint OK");
+        } else {
+            assert(v.complete==1);draw();
+            ep_stage_start_heights(&game,heavy,1);
+            assert(v.complete==1 && v.cliffPhase==41);
+        }
         ep_stage_start_cave(&game,heavy,0);
         assert(v.cliffPhase==29 && h.hp==8 && h.heavy==int(heavy) && v.pressedMask==7);
         drive(29,30,EP_RIGHT);

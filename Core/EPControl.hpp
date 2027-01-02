@@ -70,6 +70,10 @@ struct Control {
                     if(px<530 || py<1907 || py>1934 || z!=627)return false;
                 } else if(t.cliffRoute==37 || t.cliffRoute==38) {
                     if(px<494 || py<1211 || py>1221 || (z!=810 && z!=814))return false;
+                } else if(t.cliffRoute==49) {
+                    if(px<606 || py<1096 || py>1134 || z!=927)return false;
+                } else if(t.cliffRoute==52) {
+                    if(px<372 || py<1106 || py>1134 || z!=927)return false;
                 } else if(t.cliffRoute==40) {
                     if(px<417 || py<1290 || py>1326 || z!=785)return false;
                 } else if(t.cliffRoute==27) {

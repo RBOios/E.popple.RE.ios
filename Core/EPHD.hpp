@@ -140,7 +140,8 @@ struct Source {
         auto p=read(paths.art()+name+".png",32*1024*1024);
         auto [sw,sh]=dimensions(p);
         if(w) {
-            if(w==1536 && h==960)require(sw==3072 && sh==1920,formatError);
+            if(w==2048 && h==960)require(sw==4096 && sh==1920,formatError);
+            else if(w==1536 && h==960)require(sw==3072 && sh==1920,formatError);
             else if(w==2304 && h==1280)require(sw==4608 && sh==2560,formatError);
             else if(w==2304 && h==1600)require(sw==4608 && sh==3200,formatError);
             else if(w==1280 && h==586)require(sw==3840 && sh==1756,formatError);
@@ -561,7 +562,18 @@ struct Pack {
     std::array<Image,8> numerals;
     Image caveMap,booth,phoneSign;
     std::array<Image,16> boulder;
+    Image heightsMap,spikeFace,spikeSide,crate,peel;
     void loadCave(Source &src) {
+        if(src.has(src.paths.art()+"stage-maps/MAP004-heights.png")) {
+            src.remaining+=8*1024*1024;
+            heightsMap=src.image("stage-maps/MAP004-heights",2048,960);
+            spikeFace=src.image("objects/BACKST4/0011");
+            spikeSide=src.image("objects/BACKST4/0012");
+            crate=src.image("objects/BACKST4/0010");
+            peel=src.image("characters/BANANAX/0000");
+            require(spikeFace.w==94 && spikeFace.h==64 && spikeSide.w==42 && spikeSide.h==64 &&
+                    crate.w==106 && crate.h==64 && peel.w==50 && peel.h==20,formatError);
+        }
         src.remaining+=7*1024*1024;
         caveMap=src.image("stage-maps/MAP004-cave",1536,960);
         booth=src.image("objects/BACKST4/0014");

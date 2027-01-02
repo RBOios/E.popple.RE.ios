@@ -198,6 +198,7 @@ private final class PracticeSession: ObservableObject {
         if map.hasDiskLift == 1 { points.insert(.disk) }
         if map.hasTerminal == 1 { points.insert(.terminal) }
         if map.hasBoss1 == 1 { points.insert(.boss1) }
+        if map.hasHeights == 1 { points.insert(.heights) }
         if map.hasCave == 1 { points.insert(.cave) }
         if map.hasSwitches == 1 { points.insert(.switches) }
         if map.hasCliff == 1 { points.insert(.cliff) }
@@ -248,6 +249,10 @@ private final class PracticeSession: ObservableObject {
     func restart() {
         if canRetryUpper {
             if state.mapIndex == 4 {
+                if state.cliffPhase >= 42 {
+                    begin(StartPoint.heights.rawValue, heavy: state.hero.heavy, farBank: state.cliffPhase >= 48)
+                    return
+                }
                 if state.cliffPhase >= 29 {
                     begin(StartPoint.cave.rawValue, heavy: state.hero.heavy, farBank: state.cliffPhase >= 34)
                     return
@@ -356,6 +361,7 @@ private final class PracticeSession: ObservableObject {
             case .island: ep_stage_start_island(stage.engine, heavy)
             case .candy: ep_stage_start_trade(stage.engine, heavy)
             case .west: ep_stage_start_west(stage.engine, heavy, farBank ? 1 : 0)
+            case .heights: ep_stage_start_heights(stage.engine, heavy, farBank ? 1 : 0)
             case .cave: ep_stage_start_cave(stage.engine, heavy, farBank ? 1 : 0)
             case .switches: ep_stage_start_switches(stage.engine, heavy, farBank ? 1 : 0)
             case .cliff: ep_stage_start_cliff(stage.engine, heavy)
@@ -834,6 +840,7 @@ struct PracticeView: View {
             case .disk: return ("첫 디스크 열쇠 획득 후", "key.fill")
             case .terminal: return ("두 번째 디스크 열쇠 획득 후", "key.2.on.ring.fill")
             case .boss1: return ("첫 보스 · 하드디스크", "internaldrive.fill")
+            case .heights: return ("MAP004 · 돌기둥과 위층 전투", "arrow.up.forward.square.fill")
             case .cave: return ("MAP004 · 공중전화와 바위 광장", "phone.fill")
             case .switches: return ("MAP004 · 은색 발판과 스위치", "circle.grid.2x2.fill")
             case .cliff: return ("MAP004 · 바위 지대", "mountain.2.fill")
@@ -938,6 +945,7 @@ struct PracticeView: View {
         if graphics == nil { return "기본 화면입니다. 홈에서 HD 자료를 연결할 수 있습니다." }
         if !session.ready { return "MAP000 HD 그래픽을 준비하고 있습니다." }
         if session.stage == nil { return "홈에서 HD 자료를 확인하세요." }
+        if session.state.hasHeights == 1 { return "HD 1.0.1  ·  MAP000 ~ MAP004 위층 바위 길" }
         if session.state.hasCave == 1 { return "HD 1.0.0  ·  MAP000 ~ MAP004 바위 광장" }
         if session.state.hasSwitches == 1 { return "HD 0.9.8  ·  MAP000 ~ MAP004 스위치 방" }
         if session.state.hasCliff == 1 { return "HD 0.9.7  ·  MAP000 ~ MAP004 바위 지대" }
@@ -996,6 +1004,7 @@ struct PracticeView: View {
         if session.stage?.hd == true {
             let hero = session.state.hero
             if session.state.mapIndex == 4 {
+                if session.state.upperFlight == 1 { return "A를 떼고 착지를 기다리세요" }
                 switch session.state.cliffPhase {
                 case 1: return hero.x < 112 ? "→ 첫 가시밭 앞까지 이동하세요" : "A로 가운데 발판에 점프하세요"
                 case 2, 5, 7, 10: return "착지 후 다음 동작을 시작하세요"
@@ -1026,6 +1035,18 @@ struct PracticeView: View {
                 case 39: return "A로 광장에 내려가세요"
                 case 40: return "X로 공격  ·  느낌표가 뜨면 A로 피하세요"
                 case 41: return "광장의 적을 모두 물리쳤어요"
+                case 42: return "→ 광장 오른쪽의 가시 앞까지 이동하세요"
+                case 43: return "A로 가시를 뛰어넘으세요"
+                case 44: return "↑ 금속판을 지나 돌기둥 앞까지 이동하세요"
+                case 45, 46, 47: return "착지할 때마다 A를 다시 눌러 위층으로 올라가세요"
+                case 48: return "← 위층에 도착했어요  ·  왼쪽으로 이동하세요"
+                case 49, 52: return "X로 공격  ·  바나나 껍질은 A로 피하세요"
+                case 50: return "← 은색 기둥 앞까지 이동하세요"
+                case 51: return "A로 왼쪽 가시를 뛰어넘으세요"
+                case 53: return "← 왼쪽 끝 돌계단으로 이동하세요"
+                case 54, 55: return "A로 다음 돌계단에 올라가세요"
+                case 56: return "→ 바위 길을 따라 이동하세요"
+                case 57: return "위층 바위 길에 도착했어요"
                 case 9: return hero.x < 772 ? "→ 절벽 끝으로 이동하세요" : "A로 오른쪽 아래 발판에 내려가세요"
                 default: return "X로 공격  ·  느낌표가 나타나면 A로 회피"
                 }
@@ -1471,6 +1492,7 @@ struct PracticeView: View {
     private var resultTitle: String {
         if !session.inStage { return "연습 완료  ·  5 / 5" }
         if session.state.complete < 0 { return "다시 도전해 보세요" }
+        if session.state.cliffPhase == 57 { return "MAP004  ·  위층 바위 길 도착" }
         if session.state.cliffPhase == 41 { return "MAP004  ·  바위 광장 전투 완료" }
         if session.state.cliffPhase == 28 { return "MAP004  ·  파란 스위치 3개 작동 완료" }
         if session.state.mapIndex == 4 { return "MAP004  ·  바위 지대 전투 완료" }
@@ -1496,6 +1518,8 @@ struct PracticeView: View {
     }
 
     private var retryLabel: String {
+        if session.state.cliffPhase >= 48 { return "위층 입구부터 재도전" }
+        if session.state.cliffPhase >= 42 { return "광장 전투 직후부터 재도전" }
         if session.state.cliffPhase >= 34 { return "공중전화부터 재도전" }
         if session.state.cliffPhase >= 29 { return "스위치 작동 후부터 재도전" }
         if session.state.cliffPhase >= 27 { return "스위치 방부터 재도전" }
